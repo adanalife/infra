@@ -120,7 +120,7 @@ class Postgres(Construct):
                 string_data=dict(_LOCAL_SECRET),
             )
         else:
-            # ESO maps the SM JSON {user,password,db} onto POSTGRES_* keys via
+            # ESO maps the SSM JSON {user,password,db} onto POSTGRES_* keys via
             # target.template.
             templated_external_secret(
                 self,

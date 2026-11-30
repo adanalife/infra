@@ -103,7 +103,7 @@ def _argo(**kwargs):
 
 
 def test_minipc_emits_kmsg_application():
-    objs = _argo()  # minipc defaults (kmsg=True)
+    objs = _argo()  # the minipc Argo
     appset = next(
         o
         for o in objs

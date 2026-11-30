@@ -6054,8 +6054,8 @@ resource "grafana_rule_group" "radio_health" {
 // Two arms, either one fires:
 //   - an endpoint in a paging group whose conditions have failed
 //     (gatus_results_endpoint_success 0). The group list mirrors PAGING_GROUPS in
-//     gatus.py (a cdk8s test holds them equal); upstream, public, nas and stage
-//     are on the dashboard for context and never page.
+//     gatus.py (a cdk8s test holds them equal); upstream, public, nas, forum
+//     and stage are on the dashboard for context and never page.
 //   - the gatus Deployment has no available pod. The success series go stale with
 //     the pod, so the endpoint arm alone would read NoData and stay quiet.
 //

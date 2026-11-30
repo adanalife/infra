@@ -40,8 +40,7 @@ import imports.io.external_secrets as esx
 # remoteRef keys are the secret names with a leading slash (SSM parameter
 # name format).
 DEFAULT_STORE = ("aws-parameterstore", "SecretStore")
-# The cluster-wide platform store, for ExternalSecrets outside the app namespaces
-# (per k8s-platform-stack).
+# The cluster-wide platform store, for ExternalSecrets outside the app namespaces.
 CLUSTER_STORE = ("aws-parameterstore-cluster", "ClusterSecretStore")
 
 _STORE_KIND = {

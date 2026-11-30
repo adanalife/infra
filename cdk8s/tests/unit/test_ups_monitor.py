@@ -179,7 +179,7 @@ def _appset(objs, name):
 
 
 def test_minipc_emits_ups_monitor_application_manual_sync():
-    objs = _argo()  # minipc defaults (ups_monitor=True)
+    objs = _argo()  # the minipc Argo
     appset = _appset(objs, "ups-monitor")
     spec = appset["spec"]["template"]["spec"]
     assert spec["project"] == "infra"

@@ -538,7 +538,7 @@ class ArgoCD(Construct):
             )
         # The UPS monitor (observe-only NUT client) — a cluster-SINGLETON, not
         # per-env, so it's a one-element set with static templates (no .env). It's
-        # minipc-only: the k3d dev Argo passes ups_monitor=False because that
+        # minipc-only: the k3d dev Argo leaves it out because that
         # cluster can't reach the Synology NUT server. MANUAL sync (no automated
         # block) is deliberate — arming it later (the talosctl-shutdown flip) must
         # be a hand sync, never auto-deployed on merge. CreateNamespace=true so
@@ -556,7 +556,7 @@ class ArgoCD(Construct):
                 create_namespace=True,
             )
         # The kernel-log shipper — a cluster-SINGLETON in the same shape as the
-        # UPS monitor, minipc-only (the k3d dev Argo passes kmsg=False; that
+        # UPS monitor, minipc-only (the k3d dev Argo leaves it out; that
         # cluster has no Talos API to read). Synced by hand like the other
         # singletons: there is no automated block on this ApplicationSet.
         # CreateNamespace=true so Argo owns the `kmsg` namespace.
@@ -601,7 +601,7 @@ class ArgoCD(Construct):
                 create_namespace=True,
             )
         # The T5 watchdog — the same cluster-singleton shape as the UPS monitor
-        # and, like it, minipc-only (the k3d dev Argo passes t5_watchdog=False:
+        # and, like it, minipc-only (the k3d dev Argo leaves it out:
         # no Talos node there to probe or reboot). MANUAL sync is deliberate for
         # the same reason — a unit whose one action is rebooting the node that
         # runs prod should land when a human says so, not on merge.
@@ -620,7 +620,7 @@ class ArgoCD(Construct):
             )
         # The ARC supporting unit (namespaces + runner LimitRange + GitHub App
         # ExternalSecret) — a cluster-SINGLETON like the UPS monitor, minipc-only
-        # (the k3d dev Argo passes arc=False; there's no runner host there).
+        # (the k3d dev Argo leaves it out; there's no runner host there).
         # MANUAL sync (no automated block), matching the two ARC Helm
         # Applications it underpins — runner capacity changes are hand-synced.
         # No CreateNamespace: the unit owns its Namespace objects, because

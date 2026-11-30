@@ -224,8 +224,8 @@ def cluster_components(
             )
         )
 
-    # Argo Workflows — the batch/DAG engine for the spare-compute passes that are
-    # hand-applied one-shot Jobs today (video-pipeline's embed/coords/auto-trim).
+    # Argo Workflows — the batch/DAG engine for the spare-compute passes
+    # (video-pipeline's batches and per-source runs, flare's renders).
     # Runs three workflows at a time at the most-preemptible priority, so a queue of
     # them yields to the stream. Cleanly Argo-manageable (no host-coupled values).
     # The CRs it runs are Workflows, submitted by hand or by the video-pipeline

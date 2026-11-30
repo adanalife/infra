@@ -1618,7 +1618,7 @@ tasks:
       # the development env (no cross-cluster wiring: it reconciles development
       # against this cluster's own API, same as the minipc Argo does for
       # prod/stage). dev borrows the stage AWS account, so the repo deploy key must
-      # live at k8s/argocd/repo-ssh-key in the stage SM (the cluster-store reads
+      # live at k8s/argocd/repo-ssh-key in stage's Parameter Store (the cluster-store reads
       # it). Version read from cdk8s/platform-charts/Chart.yaml. UI via
       # port-forward (no tailscale on the dev cluster). See gitops/README.md.
       - helm repo add argo https://argoproj.github.io/argo-helm
@@ -2981,7 +2981,7 @@ tasks:
         sh: git -C {{.SIBLINGS}}/tripbot fetch -q origin && git -C {{.SIBLINGS}}/tripbot diff --quiet origin/main -- cdk8s/dist/
         msg: "{{.SIBLINGS}}/tripbot cdk8s/dist/ differs from origin/main — pull that checkout (or push its change) first; applying from it runs a stale seed Job"
     cmds:
-      # The seed Job is authored in the tripbot repo's cdk8s now (per-env, with
+      # The seed Job is authored in the tripbot repo's cdk8s (per-env, with
       # the namespace baked in); applied from its committed dist in the sibling
       # tripbot checkout (same source assumption as `task contract:sync`).
       - kubectl delete job tripbot-seed -n development --ignore-not-found
