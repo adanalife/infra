@@ -21,7 +21,8 @@ gatus-health rule pages on them; the rest are context for reading an incident:
 `upstream` (the services the stream and the cluster lean on, to answer "us or
 them?"), `public` (the public sites from inside, to read beside Synthetic
 Monitoring, which already pages on them), `nas` (the live path must not depend on
-it, per the NAS ADR), `stage` and `forum` (a toy that must not page). A new group is non-paging until it is listed.
+it), `stage` and `forum` (a toy that must not page). A new group is non-paging
+until it is listed.
 
 Only always-on targets belong here. The per-platform apps (tripbot, playout,
 onscreens, OBS, mediamtx) are scaled to zero by the console's mode switch and for
@@ -47,7 +48,7 @@ from adanalife_k8s.naming import (
 
 NAME = "gatus"
 NAMESPACE = "gatus"
-# Latest stable at add time; ghcr rather than Docker Hub, per the base-image ADR.
+# Upstream's own ghcr image, so nothing here pulls from Docker Hub.
 IMAGE = "ghcr.io/twin/gatus:v5.38.0"
 PORT = 8080
 LAN_HOST = "gatus.prod.whereisdana.today"

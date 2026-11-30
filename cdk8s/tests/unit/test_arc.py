@@ -210,7 +210,7 @@ def _infra_project(objs):
 
 
 def test_minipc_delivers_arc_unit_manual_sync():
-    objs = _argo()  # minipc defaults (arc=True)
+    objs = _argo()  # the minipc Argo
     appset = next(
         o
         for o in objs

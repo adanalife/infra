@@ -28,12 +28,12 @@ config:
     # On the mini-PC (Talos) this PVC is local-path, which provisions on the
     # durable T5 UserVolume (/var/mnt/data), so it survives `talosctl upgrade`.
     # Losing it is still acceptable: the data is best-effort recent history
-    # (last ~500 chat lines / ~200 video changes), rebuilt live after any wipe.
+    # (last ~500 chat lines / ~5000 video changes), rebuilt live after any wipe.
     fileStore:
       enabled: true
       pvc:
         enabled: true
-        size: 1Gi  # streams are tiny (a few hundred small msgs); 1Gi is headroom
+        size: 1Gi  # streams are tiny (a few thousand small msgs); 1Gi is headroom
         # Pin the storage class — this cluster has NO default StorageClass (PVCs
         # without one stay Pending: "no persistent volumes available … and no
         # storage class is set"), so every PVC names local-path explicitly, same

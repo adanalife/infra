@@ -18,7 +18,7 @@ deploy unit (dist/arc.k8s.yaml), the same shape as the UPS monitor:
     streams co-tenanting the minipc.
   * The GitHub App credential ExternalSecret (`arc-github-app`) the runner
     scale set authenticates with. Platform components read the cluster-scoped
-    `aws-parameterstore-cluster` store (per k8s-platform-stack), so no per-ns
+    `aws-parameterstore-cluster` store, so no per-ns
     eso-aws-credentials bootstrap is needed.
   * A CronJob reaping abandoned runner job workspaces off the T5.
   * A read-only Role + RoleBinding letting each env's tripbot-console read the
@@ -26,7 +26,7 @@ deploy unit (dist/arc.k8s.yaml), the same shape as the UPS monitor:
     Burrito grants, and here for the same reason (the namespace is infra's).
 
 minipc-only: the runners serve the private repos' CI and there's exactly one
-runner host; the k3d dev cluster doesn't deliver this unit (arc=False).
+runner host; the k3d dev cluster doesn't deliver this unit.
 """
 
 from __future__ import annotations

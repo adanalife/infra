@@ -207,7 +207,7 @@ destinations:
     #                         one series per platform, set once per boot.
     #   gatus_results_endpoint_success  — the gatus-health rule: one series
     #                         per in-cluster probe (cdk8s constructs/gatus.py),
-    #                         ~10 today. Gatus's other families stay VM-only.
+    #                         ~30 today. Gatus's other families stay VM-only.
     #   tripbot_command_duration_seconds_bucket /
     #   db_client_operation_duration_seconds_bucket  — the two latency
     #                         histograms behind the app-latency rules (a
