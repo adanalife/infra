@@ -365,7 +365,7 @@
       "id": 47,
       "type": "timeseries",
       "title": "Background audio bed (one-hot, per platform)",
-      "description": "Which of the three beds is feeding the stream, as a one-hot gauge: exactly one bed reads 1 per platform and the rest read 0, so a switch shows as one line handing off to another. The 'Source' stat above this only distinguishes radio from fallback, which collapses carhum and album into one state — this is what tells them apart. Two platforms sitting on different beds is normal, not drift.",
+      "description": "Which bed is selected — radio or carhum — as a one-hot gauge: exactly one reads 1 per platform, so a switch shows as one line handing off to another. The album is the radio's fallback rather than a selection, so it never appears here: during an outage this still reads radio, and the 'Source' stat above says the fallback is standing in. Two platforms on different beds is normal, not drift.",
       "datasource": { "type": "prometheus", "uid": "__DS_PROMETHEUS__" },
       "gridPos": { "x": 0, "y": 40, "w": 12, "h": 8 },
       "targets": [
@@ -388,8 +388,8 @@
     {
       "id": 48,
       "type": "timeseries",
-      "title": "Album bed · tracks loaded",
-      "description": "How many tracks the album bed found on disk, per platform. Only meaningful while the album bed is the active one (see the panel beside this). A drop to 0 means the album directory came up empty — the bed will play silence rather than fall back, so this is the only warning. The two platforms legitimately carry different album sizes; watch each line against its own history, not against the other.",
+      "title": "Fallback album · tracks loaded",
+      "description": "How many tracks the radio's fallback album has in its play order, per platform. Only meaningful while the platform is on its fallback (obs_background_audio_on_fallback = 1): off it the order is built on demand and may read 0. A 0 while on the fallback means the share has no FallbackAlbums tracks, and the stream is on the car-hum drone instead of music — the 'fallback album can't play' alert fires on exactly that. The two platforms legitimately carry different album sizes; watch each line against its own history, not against the other.",
       "datasource": { "type": "prometheus", "uid": "__DS_PROMETHEUS__" },
       "gridPos": { "x": 12, "y": 40, "w": 12, "h": 8 },
       "targets": [
