@@ -1,7 +1,8 @@
 # Refreshes GHCR mirrors of the Docker Hub base images a repo builds FROM, so
 # CI never pulls from Docker Hub at build time (Hub's pull rate limit breaks
 # builds; manifest GETs count against the quota even on layer-cache hits).
-# Each repo's mirror-images.yml calls this with its own image list.
+# mirror-base-images.yml calls this with the fleet's image list;
+# forum-image.yml calls it with the forum build's own two bases.
 #
 # A first copy creates the package linked to the calling repo; making it
 # public is a one-time org packages UI step (visibility → public).
