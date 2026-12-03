@@ -40,7 +40,7 @@ from adanalife_k8s.naming import (
 )
 
 # GHCR mirror, not Docker Hub (the ghcr-base-image-mirrors decision) — the
-# mirror pair is registered in the playout repo's mirror-images workflow.
+# mirror pair is registered in this repo's mirror-base-images workflow.
 IMAGE = "ghcr.io/adanalife/mirror/mediamtx:1.19.2"
 
 # The relay's name and RTSP port are contract vocabulary: playout dials them to
