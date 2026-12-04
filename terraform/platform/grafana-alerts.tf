@@ -2982,42 +2982,39 @@ resource "grafana_rule_group" "stream_health" {
     }
   }
 
-  // Album bed dead air — the album is the live bed and its play order is empty.
-  // This is a different failure from the two radio rules above, which watch
-  // obs_background_audio_playing: that gauge is OBS's view of the *source*, and
-  // here it reads perfectly healthy — OBS is playing a track. What's broken is
-  // that nothing queues the next one, so the stream goes silent the instant the
-  // current track ends, with no error, no log line, and a green source. That is
-  // how prod TikTok lost eight minutes on 2026-07-29 before anyone noticed, and
-  // the only way to see it at the time was reading OBS mp3-decoder lines.
+  // Fallback album can't play — the radio is down and the stream is on the
+  // car-hum drone instead of the album. The album is the radio's fallback, not
+  // a selectable bed, so it is on air only during a radio outage (and at boot,
+  // until the watchdog first reaches the station). When its play order is
+  // empty the bed store does not go silent: it rescues the stream onto the
+  // drone, which loops on its own. Audio is fine; what's broken is the
+  // fallback album — no FallbackAlbums tracks on the music share, or the share
+  // not mounted — and tripbot_background_audio_album_tracks is the only series
+  // that says so.
   //
-  // album=1 AND tracks=0 is the whole condition. Both gauges are written inside
-  // beds.Store on every bed switch and at startup detection — including the arm
-  // where reading OBS fails — so they always agree with what the console's
-  // now-playing line and !song report.
+  // on_fallback=1 AND tracks=0 is the whole condition. tracks alone means
+  // nothing off the fallback, where the play order is only built on demand.
   //
-  // Every platform: the album is TikTok's default bed and any platform can be
-  // switched onto it from the console. A parked platform's tripbot keeps running
-  // and reports a bed it cannot actually play, so gating per-platform on
-  // console_platform_component_up is what keeps those instances quiet.
+  // Every platform: any platform on the radio bed can drop onto its fallback. A
+  // parked platform's tripbot keeps running, so gating per-platform on
+  // console_platform_component_up keeps those instances quiet.
   //
-  // for=2m, shorter than the 5m dead-air rule: silence starts the moment a track
-  // ends, so the wait exists only to ride out a switch caught mid-write, not to
-  // confirm a sustained condition. critical for the same reason dead air is — a
-  // music-led slow-TV stream with no music is off the air.
+  // for=5m: the swap to the fallback and the rescue onto the drone land on
+  // separate ticks, so the wait rides out the moment between them. warning,
+  // not critical — the stream is audible, on the drone rather than music.
   rule {
-    name           = "OBS: album bed dead air (empty play order)"
-    for            = "2m"
+    name           = "OBS: fallback album can't play, stream on the car hum"
+    for            = "5m"
     condition      = "C"
     no_data_state  = "OK"
     exec_err_state = "Error"
 
     annotations = {
-      summary     = "Album background-audio bed is on air with an empty play order"
-      description = "tripbot_background_audio_bed{bed=\"album\"} is 1 while tripbot_background_audio_album_tracks is 0 — the album bed is selected but no tracks are queued, so the stream falls silent when the current track ends and OBS reports nothing wrong. Usual cause: tripbot came up while OBS was already on the album bed and never built a play order. Recovery: re-pick the bed in the console (that path rescans the share), or !audio album from chat as an admin. If the share itself is the problem, check the obs-music PVC is Bound."
+      summary     = "{{ $labels.service_platform }} is on its radio fallback with no album tracks — the car hum is on air"
+      description = "obs_background_audio_on_fallback is 1 while tripbot_background_audio_album_tracks is 0 on {{ $labels.service_platform }} — the radio is unreachable and the fallback album has no tracks to play, so the bed store put the car-hum drone on air. Audio is fine (not dead air); the stream is on the drone instead of music until the radio answers. The album plays the FallbackAlbums directories off the music share, so the cause is the share: check the obs-music PVC is Bound and the tracks are on it, and look for 'no tracks for the fallback albums' in that platform's tripbot logs. Why the radio is down is the 'Radio unreachable' rule's to explain."
     }
     labels = {
-      severity = "critical"
+      severity = "warning"
       service  = "obs"
     }
 
@@ -3030,7 +3027,7 @@ resource "grafana_rule_group" "stream_health" {
       datasource_uid = data.grafana_data_source.prometheus.uid
       model = jsonencode({
         refId         = "A"
-        expr          = "max by (service_platform, deployment_environment) (tripbot_background_audio_bed{service_name=\"tripbot\", deployment_environment=\"prod-1\", bed=\"album\"}) == 1 and on (service_platform) (max by (service_platform) (tripbot_background_audio_album_tracks{service_name=\"tripbot\", deployment_environment=\"prod-1\"}) == 0) ${local.obs_mode_gate}"
+        expr          = "max by (service_platform) (obs_background_audio_on_fallback{service_name=\"tripbot\", deployment_environment=\"prod-1\"}) == 1 and on (service_platform) (max by (service_platform) (tripbot_background_audio_album_tracks{service_name=\"tripbot\", deployment_environment=\"prod-1\"}) == 0) ${local.obs_mode_gate}"
         instant       = true
         intervalMs    = 60000
         maxDataPoints = 43200
