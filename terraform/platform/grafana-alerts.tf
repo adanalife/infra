@@ -6116,3 +6116,72 @@ resource "grafana_rule_group" "gatus_health" {
     }
   }
 }
+
+// A prod stream component that was running and now has no available replica.
+// The stream-health and relay-health rules are gated on the console's
+// component-up metric, which reads 0 for a scaled-to-zero component, so they go
+// quiet exactly when a sync or a stray scale takes a live platform's pod away.
+// This rule reads kube-state-metrics directly. Running in the last 6h is what
+// separates "just went away" from "parked": a platform that was never started
+// never fires, and one left at zero stops paging after 6h. The console's stop
+// button silences this rule for the deployment it stops (matching on the
+// `service` label), so a deliberate stop doesn't page; keep the rule name in
+// step with tripbot-console's alerts.SCALED_TO_ZERO_RULE.
+resource "grafana_rule_group" "deploy_health" {
+  name             = "deploy-health"
+  folder_uid       = grafana_folder.tripbot.uid
+  interval_seconds = local.alert_eval_interval_seconds
+
+  rule {
+    name           = "Prod: a running stream component has no pods"
+    for            = "3m"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "{{ $labels.deployment }} has no available pod in prod-1"
+      description = "{{ $labels.deployment }} had a running pod within the last 6h and has had none for 3m. The stream-health rules can't see this: they are gated on the console's component-up metric, which reads 0 for a scaled-to-zero component. If it wasn't stopped on purpose, `console --env prod scale {{ $labels.deployment }} start --yes` brings it back to its pre-stop replica count; then find what scaled it (the Deployment's managedFields name the manager and time)."
+    }
+    labels = {
+      severity = "critical"
+      service  = "{{ $labels.deployment }}"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 300
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "(max by (deployment) (kube_deployment_status_replicas_available{namespace=\"prod-1\", deployment=~\"(obs|playout|tripbot|onscreens|mediamtx|gateway)-(twitch|youtube|facebook|instagram|tiktok)\"}) == 0) and on (deployment) (max by (deployment) (max_over_time(kube_deployment_status_replicas_available{namespace=\"prod-1\", deployment=~\"(obs|playout|tripbot|onscreens|mediamtx|gateway)-(twitch|youtube|facebook|instagram|tiktok)\"}[6h])) > 0)"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "lt", params = [1] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+}
