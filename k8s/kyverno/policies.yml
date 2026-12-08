@@ -154,3 +154,56 @@ spec:
       message: >-
         Pin every image to a digest or an explicit tag; `:latest` and
         untagged references are not allowed.
+---
+# A sync operation honors only the syncOptions it carries, not the
+# Application's spec.syncPolicy.syncOptions. Fleet Deployments render
+# `replicas: 0` and their live counts are owned at runtime, protected by
+# ignoreDifferences + RespectIgnoreDifferences=true; an operation written
+# without that option client-side-applies the rendered 0 over the live count.
+# Argo's automated syncs, `argocd app sync` / rollback with no
+# --sync-option flags, and the server API copy the spec's options onto the
+# operation, so this refuses only callers that hand-write `.operation`.
+#
+# Deny from the start: a wrong operation scales the stream to zero, and the
+# check only fires when `.operation` is newly set or replaced, so the
+# controller's status writes while an operation runs and its clearing of
+# `.operation` on completion are never evaluated. Background scans are off:
+# an operation is transient, so a scan of stored Applications reports nothing
+# useful.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: argo-sync-respects-ignore-differences
+spec:
+  validationActions: [Deny]
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [argoproj.io]
+        apiVersions: [v1alpha1]
+        operations: [CREATE, UPDATE]
+        resources: [applications]
+  matchConditions:
+    - name: new-sync-operation
+      expression: >-
+        has(object.operation) && has(object.operation.sync) &&
+        (oldObject == null || !has(oldObject.operation) ||
+        oldObject.operation != object.operation)
+    - name: app-respects-ignore-differences
+      expression: >-
+        has(object.spec.syncPolicy) &&
+        has(object.spec.syncPolicy.syncOptions) &&
+        'RespectIgnoreDifferences=true' in object.spec.syncPolicy.syncOptions
+  validations:
+    - expression: >-
+        has(object.operation.sync.syncOptions) &&
+        'RespectIgnoreDifferences=true' in object.operation.sync.syncOptions
+      message: >-
+        This Application sets RespectIgnoreDifferences=true, but the sync
+        operation does not carry it, so the sync would overwrite fields the
+        Application ignores (runtime-owned Deployment replicas). Copy the
+        Application's spec.syncPolicy.syncOptions onto
+        operation.sync.syncOptions.

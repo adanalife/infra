@@ -229,7 +229,11 @@ def test_only_the_stage_console_may_submit_a_workflow():
 
 
 # Policies whose PolicyReports read clean, so they refuse admission.
-DENY_POLICIES = {"prod-nfs-pv-soft-mount", "require-pinned-image"}
+DENY_POLICIES = {
+    "argo-sync-respects-ignore-differences",
+    "prod-nfs-pv-soft-mount",
+    "require-pinned-image",
+}
 
 
 def test_kyverno_policies_deny_only_when_listed_and_fail_open():

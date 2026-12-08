@@ -245,7 +245,7 @@ An Application can carry in-repo raw manifests as an extra source when they are
 custom resources of a CRD its chart ships: `tailscale-operator` also delivers
 `k8s/tailscale-operator/proxygroup.yml` (the `ingress-proxies` ProxyGroup), so the
 proxy fleet syncs with the operator that reconciles it, and `kyverno` delivers
-`k8s/kyverno/policies.yml` (its admission policies, Audit-only). The file is the
+`k8s/kyverno/policies.yml` (its admission policies). The file is the
 component's `manifests` field in `helm_platform.py`.
 
 **Not Argo-managed — they stay task-installed (`task k8s:<env>:platform:up`):**
