@@ -65,6 +65,11 @@ jobs:
   contract-sync:
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 10
+    # A Python cdk8s app (the regenerate commands, the re-synth) runs jsii, which
+    # refuses its disk cache when any parent dir is world-writable — true of the
+    # ARC runners' /home/runner. Ephemeral runners gain nothing from the cache.
+    env:
+      JSII_RUNTIME_PACKAGE_CACHE: disabled
     steps:
       - uses: actions/checkout@v7
 
