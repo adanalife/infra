@@ -6127,6 +6127,9 @@ resource "grafana_rule_group" "gatus_health" {
 // button silences this rule for the deployment it stops (matching on the
 // `service` label), so a deliberate stop doesn't page; keep the rule name in
 // step with tripbot-console's alerts.SCALED_TO_ZERO_RULE.
+// `for` is one evaluation: a rollout leaves a live Deployment at zero for at
+// most one 60s scrape, so zero on two consecutive evaluations is not a rollout,
+// and every further minute of `for` is a minute a dark stream goes unpaged.
 resource "grafana_rule_group" "deploy_health" {
   name             = "deploy-health"
   folder_uid       = grafana_folder.tripbot.uid
@@ -6134,14 +6137,14 @@ resource "grafana_rule_group" "deploy_health" {
 
   rule {
     name           = "Prod: a running stream component has no pods"
-    for            = "3m"
+    for            = "1m"
     condition      = "C"
     no_data_state  = "OK"
     exec_err_state = "Error"
 
     annotations = {
       summary     = "{{ $labels.deployment }} has no available pod in prod-1"
-      description = "{{ $labels.deployment }} had a running pod within the last 6h and has had none for 3m. The stream-health rules can't see this: they are gated on the console's component-up metric, which reads 0 for a scaled-to-zero component. If it wasn't stopped on purpose, `console --env prod scale {{ $labels.deployment }} start --yes` brings it back to its pre-stop replica count; then find what scaled it (the Deployment's managedFields name the manager and time)."
+      description = "{{ $labels.deployment }} had a running pod within the last 6h and has had none for over a minute. The stream-health rules can't see this: they are gated on the console's component-up metric, which reads 0 for a scaled-to-zero component. If it wasn't stopped on purpose, `console --env prod scale {{ $labels.deployment }} start --yes` brings it back to its pre-stop replica count; then find what scaled it (the Deployment's managedFields name the manager and time)."
     }
     labels = {
       severity = "critical"
