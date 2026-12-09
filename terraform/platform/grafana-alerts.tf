@@ -4489,6 +4489,11 @@ resource "grafana_rule_group" "pitr_health" {
 # age of the last completed plan moves. It is the console's number rather than
 # Burrito's, which is the point — it survives Burrito being the thing that died.
 #
+# The last rule is the terraform twin of "Argo CD app OutOfSync for over a day":
+# a layer whose plan has been non-empty for a day is a merged change nobody
+# applied. Everything Grafana is a terraform resource, so that includes an alert
+# rule that is merged, reviewed and not yet watching anything.
+#
 # burrito_runs_by_status reaches the cloud only because the keep-regex in
 # k8s/monitoring/prod-1/values.yml names it, same as
 # burrito_terraform_layer_status. That allowlist is load-bearing: with
@@ -4602,6 +4607,68 @@ resource "grafana_rule_group" "burrito_health" {
         conditions = [{
           type      = "query"
           evaluator = { type = "gt", params = [0] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+
+  rule {
+    name = "Terraform layer has had an unapplied plan for a day"
+    # A share of the day rather than `for = "24h"` on the bare series: every
+    # layer passes through status="warning" for a sample or two each hourly
+    # round (about 2% of a day when its plan is empty), and a controller restart
+    # or one missed scrape would reset a day-long pending clock. A layer with a
+    # non-empty plan holds the status for all but the samples it spends
+    # `running`, about 97% of a day, so 90% separates the two with room on both
+    # sides.
+    # The denominator is the scrape count of the controller itself, summed so a
+    # restarted pod's two `up` series still make one scalar.
+    for            = "1h"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Alerting"
+
+    annotations = {
+      summary     = "Terraform layer {{ $labels.layer_name }} has had an unapplied plan for a day — a merged change is not live"
+      description = "burrito_terraform_layer_status{layer_name=\"{{ $labels.layer_name }}\", status=\"warning\"} has held for over 90% of the last 24h: Burrito's hourly plan for this workspace keeps coming back non-empty. Usually that is a merged change waiting for its apply — on the platform layer that includes alert rules and dashboards, which watch nothing until then. Read the plan in the UI at https://burrito.prod.whereisdana.today, then apply the workspace from a laptop (`task tf:{core,platform,stage,prod,prod-data}:apply` in the infra repo). If nothing was merged, the plan is real drift: something changed the resource out of band. no_data is OK: the gauge drops the warning label once the plan is empty."
+    }
+    labels = {
+      severity = "warning"
+      service  = "monitoring"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 600
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "sum by (layer_name) (count_over_time(burrito_terraform_layer_status{status=\"warning\"}[24h])) / scalar(sum(count_over_time(up{job=\"burrito-controllers\"}[24h])))"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [0.9] }
           operator  = { type = "and" }
           query     = { params = ["A"] }
           reducer   = { type = "last", params = [] }
