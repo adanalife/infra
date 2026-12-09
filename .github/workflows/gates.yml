@@ -250,6 +250,8 @@ jobs:
 
       - uses: arduino/setup-task@v3
         if: steps.changed.outputs.cdk8s == 'true'
+        with:
+          repo-token: ${{ github.token }}
 
       - name: Synth
         id: synth
