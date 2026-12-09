@@ -169,6 +169,8 @@ jobs:
 
       - if: steps.fetch.outputs.stale == 'true' && inputs.cdk8s
         uses: arduino/setup-task@v3
+        with:
+          repo-token: ${{ github.token }}
 
       - name: Re-synth cdk8s/dist/
         if: steps.fetch.outputs.stale == 'true' && inputs.cdk8s

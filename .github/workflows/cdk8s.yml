@@ -78,6 +78,10 @@ jobs:
 
       - uses: astral-sh/setup-uv@v10.3.3 # no floating major tag published
       - uses: arduino/setup-task@v3
+        with:
+          # The token only authenticates the release lookup: unauthenticated, it shares
+          # the runner IP's API rate limit and fails when another job has spent it.
+          repo-token: ${{ github.token }}
 
       - name: Synth
         run: task cdk8s:synth
