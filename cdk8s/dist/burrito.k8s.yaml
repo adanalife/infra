@@ -46,6 +46,20 @@ spec:
         volumeMounts:
           - name: plugin-cache
             mountPath: /var/mnt/data/burrito-plugin-cache
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 3Gi
     volumes:
       - name: plugin-cache
         hostPath:
@@ -113,6 +127,20 @@ spec:
         volumeMounts:
           - name: plugin-cache
             mountPath: /var/mnt/data/burrito-plugin-cache
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 3Gi
     volumes:
       - name: plugin-cache
         hostPath:
@@ -184,6 +212,20 @@ spec:
         volumeMounts:
           - name: plugin-cache
             mountPath: /var/mnt/data/burrito-plugin-cache
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 3Gi
     volumes:
       - name: plugin-cache
         hostPath:
@@ -292,6 +334,20 @@ spec:
         volumeMounts:
           - name: plugin-cache
             mountPath: /var/mnt/data/burrito-plugin-cache
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 3Gi
     volumes:
       - name: plugin-cache
         hostPath:
@@ -396,6 +452,20 @@ spec:
         volumeMounts:
           - name: plugin-cache
             mountPath: /var/mnt/data/burrito-plugin-cache
+        resources:
+          requests:
+            cpu: 10m
+            memory: 16Mi
+          limits:
+            cpu: 100m
+            memory: 64Mi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 512Mi
+      limits:
+        cpu: "1"
+        memory: 3Gi
     volumes:
       - name: plugin-cache
         hostPath:
