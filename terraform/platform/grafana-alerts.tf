@@ -3068,7 +3068,7 @@ resource "grafana_rule_group" "stream_health" {
 # Scope note: a publisher that stays CONNECTED but frozen (session up, no
 # frames) keeps state="ready", so the no-publisher rule cannot see it. The
 # playhead-freeze rule in this group covers that half, off
-# playout_pipeline_running_time_ms; the two together cover both ways the
+# playout_output_frames_total; the two together cover both ways the
 # dashcam feed goes dead. The NATS rule last in the group watches the control
 # plane both of their runbooks depend on to recover.
 resource "grafana_rule_group" "relay_health" {
@@ -3287,26 +3287,27 @@ resource "grafana_rule_group" "relay_health" {
   // wedges without tearing down the RTSP session, MediaMTX keeps the path
   // state="ready" and the reader keeps pulling — the last frame just never
   // changes, so a black/frozen stream reads as healthy from every other
-  // vantage point. playout_pipeline_running_time_ms is the one signal that
-  // proves media is moving: it advances ~1000ms per wallclock second while the
-  // pipeline holds realtime, so a flat window means the playhead has stopped.
+  // vantage point. playout_output_frames_total is the one signal that proves
+  // media is moving: a pad probe on the pipeline's output tee counts every
+  // frame, so its rate is the output fps (60 healthy) and goes to 0 the moment
+  // the streaming thread stops. playout_pipeline_running_time_ms cannot stand
+  // in for it — that gauge is pipeline clock minus base time, and advances
+  // 1000ms per second through a wedge.
   //
-  // increase() rather than deriv(): the gauge resets to ~0 when a new pipeline
-  // starts, and increase()'s counter-reset handling scores that as forward
-  // progress instead of the sharp negative slope deriv() would see, so a
-  // restart or a redeploy can't page as a freeze. A pod with too little history
-  // to compute an increase drops out of the result for the same reason.
+  // rate() on a counter, so a restart or a redeploy reads as a reset rather
+  // than a drop, and a pod with too little history to compute a rate drops out
+  // of the result.
   //
-  // Threshold with margin instead of == 0: a healthy 5m window yields ~300000ms,
-  // so 10000ms (10s of advance, 3% of realtime) sits two orders of magnitude
-  // below healthy and well below even a badly-degraded-but-progressing pipeline.
-  // The margin absorbs sampling jitter at the window edges without needing the
-  // counter to be exactly flat.
+  // Threshold with margin instead of == 0: 2 fps is 3% of realtime, far below
+  // even a badly-degraded-but-progressing pipeline, and absorbs a stray frame
+  // or sampling jitter at the window edges.
   //
   // Per service_platform via `by`, so one platform's wedge can't be masked by
   // another holding realtime, and a new platform arrives covered. no_data=OK:
   // a parked or crashed playout stops reporting entirely, which is the
-  // no-publisher rule's page, not this one.
+  // no-publisher rule's page, not this one. The counter's series first appears
+  // with its first frame, so a pipeline that has never emitted one since boot
+  // is no data here too.
   rule {
     name           = "Playout: playhead frozen (stream is a still frame)"
     for            = "5m"
@@ -3316,7 +3317,7 @@ resource "grafana_rule_group" "relay_health" {
 
     annotations = {
       summary     = "Playout playhead frozen for 5m — the dashcam feed is a still frame"
-      description = "playout_pipeline_running_time_ms on playout-{{ $labels.service_platform }} advanced less than 10s over a 5m window while the {{ $labels.service_platform }} relay is meant to be up — the GStreamer pipeline is wedged but still holding its RTSP session, so MediaMTX reports the `dashcam` path healthy and the no-publisher page stays quiet while viewers see a frozen frame. Check `kubectl -n prod-1 logs playout-{{ $labels.service_platform }}` for a stalled decode or a silent EOS, then restart the pod from the console; a pipeline that re-wedges on the same clip is the corrupt-clip trap — send `!skip` over NATS to advance past it. Parking the platform below dark from the console (which scales mediamtx-{{ $labels.service_platform }} to 0) disarms this automatically."
+      description = "playout-{{ $labels.service_platform }} put out fewer than 2 frames per second (`rate(playout_output_frames_total[5m])`, 60 when healthy) while the {{ $labels.service_platform }} relay is meant to be up — the GStreamer pipeline is wedged but still holding its RTSP session, so MediaMTX reports the `dashcam` path healthy and the no-publisher page stays quiet while viewers see a frozen frame. Check `kubectl -n prod-1 logs playout-{{ $labels.service_platform }}` for a stalled decode or a silent EOS, then restart the pod from the console; a pipeline that re-wedges on the same clip is the corrupt-clip trap — send `!skip` over NATS to advance past it. Parking the platform below dark from the console (which scales mediamtx-{{ $labels.service_platform }} to 0) disarms this automatically."
     }
     labels = {
       severity = "critical"
@@ -3332,7 +3333,7 @@ resource "grafana_rule_group" "relay_health" {
       datasource_uid = data.grafana_data_source.prometheus.uid
       model = jsonencode({
         refId         = "A"
-        expr          = "min by (service_platform) (increase(playout_pipeline_running_time_ms{service_name=\"playout\", deployment_environment=\"prod-1\"}[5m])) ${local.relay_mode_gate}"
+        expr          = "sum by (service_platform) (rate(playout_output_frames_total{service_name=\"playout\", deployment_environment=\"prod-1\"}[5m])) ${local.relay_mode_gate}"
         instant       = true
         intervalMs    = 60000
         maxDataPoints = 43200
@@ -3351,7 +3352,7 @@ resource "grafana_rule_group" "relay_health" {
         expression = "A"
         conditions = [{
           type      = "query"
-          evaluator = { type = "lt", params = [10000] }
+          evaluator = { type = "lt", params = [2] }
           operator  = { type = "and" }
           query     = { params = ["A"] }
           reducer   = { type = "last", params = [] }
