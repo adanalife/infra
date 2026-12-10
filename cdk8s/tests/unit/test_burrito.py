@@ -136,6 +136,20 @@ def test_gcp_layers_authenticate_keylessly():
         assert spec["serviceAccountName"] == "burrito-runner"
 
 
+def test_every_runner_container_is_bounded():
+    # Plans run beside the live stream's OBS; an unbounded runner is a
+    # co-tenant with no ceiling.
+    layers = _kind(_synth(), "TerraformLayer")
+    assert layers
+    for layer in layers:
+        spec = layer["spec"]["overrideRunnerSpec"]
+        for resources in [spec["resources"]] + [
+            c["resources"] for c in spec["initContainers"]
+        ]:
+            assert set(resources["requests"]) == {"cpu", "memory"}
+            assert set(resources["limits"]) == {"cpu", "memory"}
+
+
 def test_providers_come_from_a_cache_on_the_t5():
     # Every layer, not just the ones that happen to plan often: an uncached
     # `terraform init` downloads the providers onto the pod filesystem, which

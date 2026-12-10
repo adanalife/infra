@@ -122,6 +122,18 @@ RUNNER_UID = 65532
 # Root-capable image for the chown init container — the runner image cannot
 # chown its own mount. Same mirror the ARC workspace reaper runs.
 CHOWN_IMAGE = "ghcr.io/adanalife/mirror/ubuntu:24.04"
+# A plan shares the node with the live stream's OBS, so it gets a CPU ceiling
+# like the ARC runners do (k8s/arc/runners/values.yml) rather than the app
+# constructs' no-CPU-limit default. Sized from a week of plans across every
+# layer: peak 0.6 core and 1.6Gi working set.
+RUNNER_RESOURCES = {
+    "requests": {"cpu": "100m", "memory": "512Mi"},
+    "limits": {"cpu": "1", "memory": "3Gi"},
+}
+CHOWN_RESOURCES = {
+    "requests": {"cpu": "10m", "memory": "16Mi"},
+    "limits": {"cpu": "100m", "memory": "64Mi"},
+}
 
 GCP_TOKEN_AUDIENCE = "adanalife-burrito"
 GCP_TOKEN_DIR = "/var/run/secrets/gcp"
@@ -314,8 +326,10 @@ class Burrito(Construct):
                     ],
                     "securityContext": {"runAsUser": 0},
                     "volumeMounts": [cache_mount],
+                    "resources": CHOWN_RESOURCES,
                 }
             ],
+            "resources": RUNNER_RESOURCES,
             "volumes": [
                 {
                     "name": PLUGIN_CACHE_VOLUME,
