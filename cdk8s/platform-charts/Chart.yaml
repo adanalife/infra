@@ -25,7 +25,7 @@ dependencies:
     version: 1.23.0
     repository: https://kubernetes-sigs.github.io/external-dns/
   - name: cert-manager
-    version: v1.21.3
+    version: v1.22.0
     repository: https://charts.jetstack.io
   - name: k8s-monitoring
     version: 4.6.1
