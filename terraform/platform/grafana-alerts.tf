@@ -5419,6 +5419,72 @@ resource "grafana_rule_group" "error_rate" {
   }
 }
 
+# A chat flood. tripbot reads chat one message at a time and waits on Helix for
+# each reply, so a crowd shows up as lag, never as errors, and nothing else
+# pages. The threshold comes from 30 days of prod (VictoriaMetrics, to
+# 2026-12-11): the busiest 5 minutes held 17 lines on Twitch and 2 on YouTube,
+# so 150 is ~9× the month's peak — a raid or a front-page moment, not a busy
+# evening. Critical so it reaches the phone, with the console's emergency page
+# in the summary because ntfy shows only the summary.
+resource "grafana_rule_group" "chat_activity" {
+  name             = "chat-activity"
+  folder_uid       = grafana_folder.tripbot.uid
+  interval_seconds = local.alert_eval_interval_seconds
+
+  rule {
+    name           = "Tripbot: chat flood"
+    for            = "1m"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "{{ printf \"%.0f\" (index $values \"A\").Value }} chat lines in 5 min — levers at https://console.prod.whereisdana.today/emergency"
+      description = "tripbot_chat_messages_total rose by more than 150 on one platform in five minutes; the 30-day peak was 17. The bot answers chat serially, so replies are already lagging. The console's emergency page has slow mode, follower-only and the emergency.* switches."
+    }
+    labels = {
+      severity = "critical"
+      service  = "tripbot"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 300
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "sum by (service_platform) (increase(tripbot_chat_messages_total{service_name=\"tripbot\", deployment_environment=\"prod-1\"}[5m]))"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [150] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+}
+
 // Console access requests. The console admits a Twitch login only once it's in
 // the principals table or the owner granted it a tier from the settings page;
 // anything else is refused with the reason logged, and an unlisted login is
