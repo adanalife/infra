@@ -215,8 +215,8 @@
     {
       "id": 2,
       "type": "stat",
-      "title": "Realtime health (s/s)",
-      "description": "Pipeline running time advancing per wallclock second. ~1.0 = holding realtime; a sustained dip means the encoder is falling behind (the wedge tell).",
+      "title": "Output frame rate (fps)",
+      "description": "Frames the pipeline pushes to MediaMTX per second. ~60 = healthy; a sustained dip means the encoder is falling behind, and ~0 is a wedged pipeline (the playout stall alert fires below 2).",
       "datasource": {
         "type": "prometheus",
         "uid": "__DS_PROMETHEUS__"
@@ -230,7 +230,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "deriv(playout_pipeline_running_time_ms{service_name=\"playout\", service_platform=~\"$platform\", deployment_environment=~\"$deployment_environment\"}[5m]) / 1000"
+          "expr": "rate(playout_output_frames_total{service_name=\"playout\", service_platform=~\"$platform\", deployment_environment=~\"$deployment_environment\"}[5m])"
         }
       ],
       "options": {
@@ -244,7 +244,7 @@
       },
       "fieldConfig": {
         "defaults": {
-          "decimals": 2,
+          "decimals": 1,
           "unit": "none",
           "thresholds": {
             "mode": "absolute",
@@ -255,11 +255,11 @@
               },
               {
                 "color": "yellow",
-                "value": 0.9
+                "value": 30
               },
               {
                 "color": "green",
-                "value": 0.97
+                "value": 57
               }
             ]
           }
@@ -343,7 +343,7 @@
     {
       "id": 5,
       "type": "timeseries",
-      "title": "Realtime health over time (s/s)",
+      "title": "Output frame rate over time (fps)",
       "datasource": {
         "type": "prometheus",
         "uid": "__DS_PROMETHEUS__"
@@ -357,14 +357,14 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "deriv(playout_pipeline_running_time_ms{service_name=\"playout\", service_platform=~\"$platform\", deployment_environment=~\"$deployment_environment\"}[5m]) / 1000",
+          "expr": "rate(playout_output_frames_total{service_name=\"playout\", service_platform=~\"$platform\", deployment_environment=~\"$deployment_environment\"}[5m])",
           "legendFormat": "[{{deployment_environment}} / {{service_platform}}]"
         }
       ],
       "fieldConfig": {
         "defaults": {
           "unit": "none",
-          "decimals": 2,
+          "decimals": 1,
           "custom": {
             "drawStyle": "line",
             "fillOpacity": 10,
@@ -379,7 +379,7 @@
               },
               {
                 "color": "green",
-                "value": 0.97
+                "value": 57
               }
             ]
           }
