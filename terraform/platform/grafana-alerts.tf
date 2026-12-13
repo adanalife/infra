@@ -232,6 +232,33 @@ resource "grafana_contact_point" "ntfy_critical" {
   }
 }
 
+// Good news to the phone: the same ntfy topic as ntfy_critical, at default
+// priority, so a crowd arriving buzzes once instead of paging. Fed only by
+// rules labelled notify=good-news (the good_activity group).
+resource "grafana_contact_point" "ntfy_good_news" {
+  name = "ntfy-good-news"
+
+  webhook {
+    url                     = data.aws_ssm_parameter.ntfy_critical_webhook.value
+    http_method             = "POST"
+    disable_resolve_message = true // the crowd leaving needs no push
+
+    headers = {
+      "Content-Type" = "text/plain"
+      "X-Title"      = "A Dana Life — good news"
+      "X-Priority"   = "default"
+      "X-Tags"       = "tada"
+    }
+
+    payload {
+      template = <<-EOT
+        {{ range .Alerts.Firing }}🎉 {{ .Annotations.summary }}
+        {{ end }}
+      EOT
+    }
+  }
+}
+
 // Deadman heartbeat sink. Grafana POSTs to this healthchecks.io ping URL on the
 // repeat interval (driven by the always-firing DeadMansSwitch rule); if the
 // pings stop, healthchecks.io fires via its own channel. The whole point is
@@ -393,6 +420,44 @@ resource "grafana_notification_policy" "root" {
     group_wait      = "30s"
     group_interval  = "5m"
     repeat_interval = "1h"
+  }
+
+  // Good activity (notify=good-news) pushes to the phone at default priority,
+  // then continues to the Discord copy below, the same pair as criticals. A
+  // 6h repeat so a long busy evening is one buzz, not one an hour. These
+  // routes sit last so adding them shifts no existing route's position. A
+  // broken rule's DatasourceError carries the same label and goes to Discord only.
+  policy {
+    matcher {
+      label = "notify"
+      match = "="
+      value = "good-news"
+    }
+    matcher {
+      label = "alertname"
+      match = "!="
+      value = "DatasourceError"
+    }
+    contact_point   = grafana_contact_point.ntfy_good_news.name
+    continue        = true
+    group_by        = ["grafana_folder", "alertname"]
+    group_wait      = "30s"
+    group_interval  = "5m"
+    repeat_interval = "6h"
+  }
+
+  policy {
+    matcher {
+      label = "notify"
+      match = "="
+      value = "good-news"
+    }
+    contact_point   = grafana_contact_point.discord_alerts.name
+    continue        = false
+    group_by        = ["grafana_folder", "alertname"]
+    group_wait      = "30s"
+    group_interval  = "5m"
+    repeat_interval = "6h"
   }
 }
 
@@ -5481,6 +5546,98 @@ resource "grafana_rule_group" "chat_activity" {
           reducer   = { type = "last", params = [] }
         }]
       })
+    }
+  }
+}
+
+# Good activity: a crowd arriving, read as news rather than trouble. Each rule is
+# labelled notify=good-news (no severity), which the root policy sends to the
+# phone at default priority plus a Discord copy. Thresholds are a few times the
+# prod peaks as of 2026-12-12: 8 Twitch viewers (one day of the gauge, which
+# platform-gateway 1.47 added), 27 chat lines in 15 minutes and 2 follows in an
+# hour (30 days, VictoriaMetrics). The chat threshold sits well under the
+# chat-flood page (150 in 5 minutes), so the good news lands first.
+locals {
+  good_activity = {
+    viewers = {
+      name    = "Good news: viewers arriving"
+      expr    = "max by (platform) (platform_gateway_viewers{namespace=\"prod-1\"})"
+      above   = 25
+      summary = "{{ printf \"%.0f\" (index $values \"A\").Value }} watching on {{ $labels.platform }}"
+    }
+    chat = {
+      name    = "Good news: chat is busy"
+      expr    = "sum by (service_platform) (increase(tripbot_chat_messages_total{service_name=\"tripbot\", deployment_environment=\"prod-1\"}[15m]))"
+      above   = 60
+      summary = "{{ printf \"%.0f\" (index $values \"A\").Value }} chat lines in 15 min on {{ $labels.service_platform }}"
+    }
+    follows = {
+      name    = "Good news: a run of follows"
+      expr    = "max by (platform) (delta(platform_gateway_followers{namespace=\"prod-1\"}[1h]))"
+      above   = 5
+      summary = "{{ printf \"%.0f\" (index $values \"A\").Value }} new followers in the last hour on {{ $labels.platform }}"
+    }
+  }
+}
+
+resource "grafana_rule_group" "good_activity" {
+  name             = "good-activity"
+  folder_uid       = grafana_folder.tripbot.uid
+  interval_seconds = local.alert_eval_interval_seconds
+
+  dynamic "rule" {
+    for_each = local.good_activity
+    content {
+      name           = rule.value.name
+      for            = "5m"
+      condition      = "C"
+      no_data_state  = "OK"
+      exec_err_state = "Error"
+
+      annotations = {
+        summary     = rule.value.summary
+        description = "Not a problem: the audience is up. If it keeps climbing, the console's emergency page (https://console.prod.whereisdana.today/emergency) has the chat levers."
+      }
+      labels = {
+        notify  = "good-news"
+        service = "tripbot"
+      }
+
+      data {
+        ref_id = "A"
+        relative_time_range {
+          from = 3600
+          to   = 0
+        }
+        datasource_uid = data.grafana_data_source.prometheus.uid
+        model = jsonencode({
+          refId         = "A"
+          expr          = rule.value.expr
+          instant       = true
+          intervalMs    = 60000
+          maxDataPoints = 43200
+        })
+      }
+      data {
+        ref_id         = "C"
+        datasource_uid = "__expr__"
+        relative_time_range {
+          from = 0
+          to   = 0
+        }
+        model = jsonencode({
+          refId      = "C"
+          type       = "threshold"
+          expression = "A"
+          conditions = [{
+            type      = "query"
+            evaluator = { type = "gt", params = [rule.value.above] }
+            operator  = { type = "and" }
+            query     = { params = ["A"] }
+            reducer   = { type = "last", params = [] }
+          }]
+        })
+      }
     }
   }
 }
