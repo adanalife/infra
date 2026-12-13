@@ -4125,15 +4125,23 @@ resource "grafana_rule_group" "batch_health" {
   }
 
   rule {
-    name      = "guessr: the daily smoke game has not been played in 25h"
+    name      = "guessr: no daily smoke game played yesterday or today"
     for       = "1h"
     condition = "C"
     // The two rules above watch whether there will be a game; this one watches
     // whether today's can be played. guessr's prod-smoke workflow runs smoke.sh
-    // against guessr.dana.lol every day at 07:37 UTC and, as its last step,
-    // plays the day's five rounds as a real player — so a game on record is a
-    // run in which every check passed, and its age is the one number that moves
-    // both when a run fails and when no run happens at all.
+    // against guessr.dana.lol once a day and, as its last step, plays the
+    // day's five rounds as a real player — so a game on record is a run in
+    // which every check passed.
+    //
+    // Counted in UTC calendar days, not hours, because the play is keyed by
+    // date and GitHub's cron is no clock: the 07:37 schedule starts anywhere
+    // from 8 to 17 hours late and skips some days outright. Two late runs can
+    // land on one UTC date, and the second writes nothing new (the first play
+    // wins), so an hours-since-last-play reading crosses a day without any run
+    // having failed. Neither yesterday's nor today's game on record is the
+    // first reading that means a run failed or none happened; Discord hears
+    // about a failed run at once, from the workflow itself.
     //
     // Found by its pin and not its player id: the id is the game's only
     // credential and stays in the repo's Actions secrets, while smoke.sh always
@@ -4145,8 +4153,8 @@ resource "grafana_rule_group" "batch_health" {
     exec_err_state = "Error"
 
     annotations = {
-      summary     = "guessr prod has not passed its daily smoke game in over 25 hours"
-      description = "The prod-smoke workflow in the guessr repo plays today's game on guessr.dana.lol once a day and records it only when every check before it passed. No such game has been recorded in over 25 hours, so either the last run failed — the live game may not be playable — or the workflow did not run. Read the latest run with `gh run list --repo adanalife/guessr --workflow prod-smoke.yml --limit 3`, then `gh run view <id> --log-failed`; its log names the assertion that failed. To reproduce the read-only half from a laptop: `task smoke -- https://guessr.dana.lol` in the guessr repo. Re-run with `gh workflow run prod-smoke.yml --repo adanalife/guessr` once fixed. A value of 9999 means no smoke game has ever been recorded."
+      summary     = "guessr prod has not passed its daily smoke game yesterday or today"
+      description = "The prod-smoke workflow in the guessr repo plays today's game on guessr.dana.lol once a day and records it only when every check before it passed. Neither yesterday's nor today's game (UTC) is on record, so either the last run failed — the live game may not be playable — or the workflow did not run. Read the latest run with `gh run list --repo adanalife/guessr --workflow prod-smoke.yml --limit 3`, then `gh run view <id> --log-failed`; its log names the assertion that failed. To reproduce the read-only half from a laptop: `task smoke -- https://guessr.dana.lol` in the guessr repo. Re-run with `gh workflow run prod-smoke.yml --repo adanalife/guessr` once fixed. A value of 9999 days means no smoke game has ever been recorded."
     }
     labels = {
       severity = "warning"
@@ -4172,10 +4180,10 @@ resource "grafana_rule_group" "batch_health" {
           method            = "POST"
           body_type         = "raw"
           body_content_type = "application/json"
-          data              = jsonencode({ sql = "SELECT COALESCE(CAST((julianday('now') - julianday(MAX(played_at))) * 24 AS INTEGER), 9999) AS hours FROM plays WHERE guess_lat = 40 AND guess_lng = -100" })
+          data              = jsonencode({ sql = "SELECT COALESCE(CAST(julianday(date('now')) - julianday(date(MAX(played_at))) AS INTEGER), 9999) AS days FROM plays WHERE guess_lat = 40 AND guess_lng = -100" })
         }
         root_selector = "result.0.results"
-        columns       = [{ selector = "hours", text = "hours", type = "number" }]
+        columns       = [{ selector = "days", text = "days", type = "number" }]
       })
     }
     data {
@@ -4189,13 +4197,10 @@ resource "grafana_rule_group" "batch_health" {
         refId      = "C"
         type       = "threshold"
         expression = "A"
-        // Whole hours, so "over 25" is 26: a day plus two hours for a scheduled
-        // run GitHub started late. With the hour of `for` a failed 07:37 run
-        // reaches a phone around 10:40 UTC; Discord has it at once, from the
-        // workflow itself.
+        // Over 1 day: yesterday's game is missing too.
         conditions = [{
           type      = "query"
-          evaluator = { type = "gt", params = [25] }
+          evaluator = { type = "gt", params = [1] }
           operator  = { type = "and" }
           query     = { params = ["A"] }
           reducer   = { type = "last", params = [] }
