@@ -1168,8 +1168,9 @@ resource "grafana_rule_group" "ups_health" {
   }
 }
 
-// Metrics-budget alert — fires when Grafana Cloud's tenant-side count of
-// active series climbs toward the free-tier hard cap (15000). Routes to the
+// Metrics-budget alerts — one fires when Grafana Cloud's tenant-side count of
+// active series climbs toward the free-tier hard cap (15000), the other when
+// the month's log volume is on pace to pass the included volume. Routes to the
 // shared discord-alerts contact point.
 //
 // History: on 2026-05-25 we crossed the 15000 cap and started getting
@@ -1231,6 +1232,65 @@ resource "grafana_rule_group" "metrics_budget" {
         conditions = [{
           type      = "query"
           evaluator = { type = "gt", params = [14000] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+
+  // Logs budget: month-to-date log volume projected linearly to month end,
+  // as a fraction of the plan's included volume (50 GB). Grafana Cloud stops
+  // ingesting once the included volume is spent, and on 2026-10-23 that meant
+  // eight days of refused pushes with no log at all; replayed over October this
+  // expression crosses 1 on the 20th. Days 1-4 are skipped because a
+  // projection from a day or two of data swings on one noisy afternoon.
+  rule {
+    name           = "Grafana Cloud: logs on pace to exceed the monthly included volume"
+    for            = "6h"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "Log volume is on pace for {{ humanizePercentage $values.A.Value }} of the monthly included volume"
+      description = "At this month's rate Grafana Cloud's log volume passes the included 50 GB before month end, and ingestion stops once it does: Loki refuses every push until the monthly reset, so new logs are lost, not delayed. Find the stream that grew with `topk(10, sum by (namespace, container) (bytes_over_time({cluster=~\".+\"}[1h])))` in Explore, then drop or sample it in Alloy."
+    }
+    labels = {
+      severity = "warning"
+      service  = "monitoring"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 3600
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.usage.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "(max(grafanacloud_org_logs_usage) / max(grafanacloud_org_logs_included_usage) * days_in_month() / day_of_month()) and on() (day_of_month() >= 5)"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [1] }
           operator  = { type = "and" }
           query     = { params = ["A"] }
           reducer   = { type = "last", params = [] }
