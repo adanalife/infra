@@ -56,7 +56,7 @@ _HANDOFF_DIR = "/handoff"
 _HANDOFF_FILE = f"{_HANDOFF_DIR}/{INDEX_CONFIGMAP}.yaml"
 
 # kubectl from the Kubernetes project's own registry, pinned to the cluster's
-# minor. Not a ghcr mirror: ghcr-base-image-mirrors.md exists because Docker Hub
+# minor. Not a ghcr mirror: the mirrors exist because Docker Hub
 # rate-limits CI pulls, and registry.k8s.io is neither Docker Hub nor CI — it is
 # unauthenticated and unmetered, so mirroring it would buy a manual refresh
 # chore and nothing else. Distroless, so `kubectl` is the entrypoint and there is
@@ -228,8 +228,8 @@ def emit_music_local_pvc(scope: Construct, env: EnvConfig) -> None:
 
     ReadWriteOnce because local-path is node-local. Every OBS and tripbot pod that
     mounts it is on the minipc — the only node — so same-node multi-mount is fine;
-    the day there's a second node this becomes a scheduling constraint, which
-    prod-stream-path-no-nas-dependency.md accepts deliberately.
+    the day there's a second node this becomes a scheduling constraint, accepted
+    deliberately as the price of keeping the stream path off the NAS.
 
     Empty until `task k8s:<env>:music-localize` fills it. Rendered on the same
     envs as the NFS pair (dashcam_mode == "nfs")."""

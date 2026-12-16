@@ -63,7 +63,7 @@ from adanalife_k8s.helm_platform import (
 
 PROJECT = "platform"
 # Cluster-scoped platform releases install once with prod-1's values (stage rides
-# prod's cluster-scoped platform — see stage-prod-cotenancy).
+# prod's cluster-scoped platform: the two envs share one cluster).
 CLUSTER_VALUES_ENV = "prod-1"
 # The app-of-apps root: one Application watching the Argo config itself, so
 # drift between the live AppProjects/ApplicationSets/Applications and the

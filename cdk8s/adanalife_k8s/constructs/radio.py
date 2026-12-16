@@ -7,7 +7,7 @@ Icecast over the pod's loopback; Icecast serves it with in-band ICY metadata
 (StreamTitle = "artist - title"), which is what the bed's now-playing reads.
 
 Plays off `obs-music-local`, the node-local mirror the album bed reads, never the
-NFS share (decisions/prod-stream-path-no-nas-dependency): a station is staged by
+NFS share (the stream path must not depend on the NAS): a station is staged by
 putting a directory on the share and running `task k8s:<env>:music-localize`.
 Only tracks inside an album directory count, as for the album bed: the loose
 files at the library's root never play. Each station rescans the library every
@@ -52,10 +52,10 @@ from adanalife_k8s.naming import (
     selector,
 )
 
-# Upstream registries rather than ghcr mirrors: the mirror rule
-# (ghcr-base-image-mirrors) exists for CI pulls, and these are cluster pulls.
-# shortcut: liquidsoap comes off Docker Hub; mirror it via a mirror-images.yml
-# pair if a pull ever hits the Hub rate limit.
+# Upstream registries rather than ghcr mirrors: the mirror rule exists for CI
+# pulls, and these are cluster pulls.
+# shortcut: liquidsoap comes off Docker Hub; mirror it via a
+# mirror-base-images.yml pair if a pull ever hits the Hub rate limit.
 ICECAST_IMAGE = "ghcr.io/libretime/icecast:2.5.0-alpine"
 LIQUIDSOAP_IMAGE = "docker.io/savonet/liquidsoap:v2.4.6"
 
