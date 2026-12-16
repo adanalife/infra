@@ -4021,6 +4021,58 @@ resource "grafana_rule_group" "gateway_health" {
       })
     }
   }
+  rule {
+    name           = "Gateway: YouTube Data API is refusing calls (quota)"
+    for            = "5m"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "Prod YouTube API calls are getting 403s, most likely the daily quota is spent"
+      description = "platform_gateway_upstream_errors_total{provider=\"youtube\", status=\"403\"} has been rising for 5m in prod-1. Almost always this is the Data API daily quota (110k units, resets at midnight Pacific = 08:00Z): until the reset YouTube chat goes unread, and broadcast/egress/metadata reads fail. Confirm with `quotaExceeded` in the gateway-youtube logs; any other 403 reason (forbidden, insufficientPermissions) is a credential or scope problem instead. The usual cause is the live-chat poll cadence — YOUTUBE_POLL_FLOOR_MS / YOUTUBE_POLL_CEILING_MS in platform-gateway's cdk8s/config.py; a liveChatMessages poll costs ~5 units, so a flat 2s poll spends 110k in ~12h. The GCP console's Quotas page for the YouTube Data API shows the day's usage. no_data is OK: the counter has no 403 series until the first one."
+    }
+    labels = {
+      severity = "warning"
+      service  = "gateway"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 900
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "sum(increase(platform_gateway_upstream_errors_total{provider=\"youtube\", status=\"403\", namespace=\"prod-1\"}[15m]))"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [5] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
 }
 
 // Batch health — the scheduled work that keeps a *future* promise, where the
