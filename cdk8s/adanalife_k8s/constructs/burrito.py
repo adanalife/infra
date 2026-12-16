@@ -289,7 +289,7 @@ class Burrito(Construct):
         # a provider version is fetched once and linked thereafter.
         #
         # Terraform's docs say the plugin cache directory "is not guaranteed
-        # to be concurrency safe" and that behaviour under simultaneous `init`
+        # to be concurrency safe" and that behavior under simultaneous `init`
         # calls is undefined. Safe here because the controller runs one runner
         # pod at a time cluster-wide (maxConcurrentRunnerPods in
         # k8s/burrito/values.yml), so no two layers ever init together —

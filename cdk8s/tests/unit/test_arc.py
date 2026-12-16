@@ -92,8 +92,8 @@ def test_arc_work_volume_is_per_pod_hostpath():
 
 
 def test_arc_workspace_reaper_cannot_eat_a_live_job():
-    # A subPath directory outlives its pod (verified on the node), so the
-    # cleanup a Delete-reclaim PVC used to do is now this CronJob's.
+    # A subPath directory outlives its pod (verified on the node), so nothing
+    # cleans it up but this CronJob.
     objs = _synth(ArcChart)
     cj = next(iter(_by_kind(objs, "CronJob")))
     assert cj["metadata"]["name"] == "arc-workspace-reap"

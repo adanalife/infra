@@ -42,7 +42,7 @@ resource "cloudflare_pages_project" "guessr" {
   #
   # CLIPS is the round-set media, which the game reads at request time rather than
   # carrying: functions/clips/[[path]].js streams each clip out of the bucket, so a
-  # round set no longer arrives by deploy. Without this binding every round is a
+  # round set does not arrive by deploy. Without this binding every round is a
   # black pane — and because Pages answers a path it holds no file for with the
   # site's own HTML at status 200, a deployment missing it reads as healthy
   # everywhere except the screen. Referenced rather than named here, unlike the
