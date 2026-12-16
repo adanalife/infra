@@ -459,6 +459,24 @@ resource "grafana_notification_policy" "root" {
     group_interval  = "5m"
     repeat_interval = "6h"
   }
+
+  // Notices (severity=notice): worth knowing, nothing to do today — a budget
+  // running hot. Discord like a warning, repeated daily rather than hourly,
+  // since the answer will be the same until the month turns. The console
+  // keeps this severity off the phone. Last, for the same reason as above.
+  policy {
+    matcher {
+      label = "severity"
+      match = "="
+      value = "notice"
+    }
+    contact_point   = grafana_contact_point.discord_alerts.name
+    continue        = false
+    group_by        = ["grafana_folder", "alertname"]
+    group_wait      = "30s"
+    group_interval  = "5m"
+    repeat_interval = "24h"
+  }
 }
 
 // Go-runtime alert rules — catches the two leak shapes most likely to
@@ -1246,6 +1264,8 @@ resource "grafana_rule_group" "metrics_budget" {
   // eight days of refused pushes with no log at all; replayed over October this
   // expression crosses 1 on the 20th. Days 1-4 are skipped because a
   // projection from a day or two of data swings on one noisy afternoon.
+  // A notice: early on the answer is "trim a noisy stream sometime this
+  // month", so it stays off the phone. The rule after it is the urgent one.
   rule {
     name           = "Grafana Cloud: logs on pace to exceed the monthly included volume"
     for            = "6h"
@@ -1258,7 +1278,7 @@ resource "grafana_rule_group" "metrics_budget" {
       description = "At this month's rate Grafana Cloud's log volume passes the included 50 GB before month end, and ingestion stops once it does: Loki refuses every push until the monthly reset, so new logs are lost, not delayed. Find the stream that grew with `topk(10, sum by (namespace, container) (bytes_over_time({cluster=~\".+\"}[1h])))` in Explore, then drop or sample it in Alloy."
     }
     labels = {
-      severity = "warning"
+      severity = "notice"
       service  = "monitoring"
     }
 
@@ -1291,6 +1311,62 @@ resource "grafana_rule_group" "metrics_budget" {
         conditions = [{
           type      = "query"
           evaluator = { type = "gt", params = [1] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+
+  // Logs budget, urgent: nine tenths of the included volume is already spent,
+  // whatever the projection said. At December 2026's pace (about 1.6 GB a
+  // day) that leaves three days before Loki starts refusing pushes.
+  rule {
+    name           = "Grafana Cloud: log volume is within a tenth of the monthly cap"
+    for            = "1h"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "{{ humanizePercentage $values.A.Value }} of the monthly included log volume is spent"
+      description = "Grafana Cloud stops ingesting logs once the included 50 GB is spent, and Loki then refuses every push until the monthly reset: new logs are lost, not delayed. Find the biggest streams with `topk(10, sum by (namespace, container) (bytes_over_time({cluster=~\".+\"}[1h])))` in Explore and drop or sample them in Alloy now."
+    }
+    labels = {
+      severity = "warning"
+      service  = "monitoring"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 3600
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.usage.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "max(grafanacloud_org_logs_usage) / max(grafanacloud_org_logs_included_usage)"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [0.9] }
           operator  = { type = "and" }
           query     = { params = ["A"] }
           reducer   = { type = "last", params = [] }
