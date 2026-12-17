@@ -40,6 +40,10 @@ configs:
     # tailnet edge by the Tailscale operator Ingress (emitted by argocd.py),
     # which forwards plain HTTP to argocd-server:80. Required to sit behind a proxy.
     server.insecure: true
+    # At info the notifications controller logs three lines per app per trigger
+    # pass (~750k lines/day, over half of everything shipped to Grafana Cloud
+    # Loki). Delivery failures log at error, so warn keeps what matters.
+    notificationscontroller.log.level: warn
 
 # Pod-level prometheus.io/* annotations let grafana-k8s-monitoring's
 # annotationAutodiscovery scrape the application controller's metrics port
