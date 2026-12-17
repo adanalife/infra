@@ -509,6 +509,14 @@ podLogsViaKubernetesApi:
   # other request and status still ships. `kubectl logs` keeps all of it.
   # CoreDNS logs every NXDOMAIN, and the node's `lan` search domain makes each
   # external lookup try `<name>.lan.` first (~120k lines/day, all of its volume).
+  # Last, a ceiling on chatter: each namespace/container (`job`) may ship 5
+  # lines/s sustained, with a 5,000-line burst, of lines that name no
+  # warning or failure; past that the excess is dropped here. A line carrying
+  # warn/error/fatal/panic/crit in any case is never counted or dropped, so a
+  # runaway emitter spends its own allowance and not the monthly cap. The
+  # busiest healthy stream peaks near 3.4 lines/s (a Burrito plan). It sits
+  # after the drops so a dropped line spends no allowance. What it sheds is
+  # counted per job in loki_process_dropped_lines_by_label_total.
   extraLogProcessingStages: |-
     stage.match {
       selector = "{namespace=\"argocd\"} |= \"level=info\""
@@ -529,6 +537,15 @@ podLogsViaKubernetesApi:
     stage.match {
       selector = "{namespace=\"kube-system\", service_name=\"coredns\"} |= \".lan. \" |= \"NXDOMAIN\""
       action   = "drop"
+    }
+    stage.match {
+      selector = "{job=~\".+\"} !~ \"(?i)(warn|error|fatal|panic|crit)\""
+      stage.limit {
+        rate          = 5
+        burst         = 5000
+        drop          = true
+        by_label_name = "job"
+      }
     }
 
 annotationAutodiscovery:
@@ -604,6 +621,8 @@ annotationAutodiscovery:
 # OTLP, not spans. Metrics leave the receiver through remote_write, so
 # delivery reads off prometheus_remote_storage_* (already in the default
 # list); logs leave through an OTLP exporter, hence its sent/failed counters.
+# loki_process_dropped_lines* counts what the pod-log pipeline's drop stages
+# and its per-job rate limit discard.
 #
 # Every series lands in VictoriaMetrics. Grafana Cloud only keeps what the
 # metrics destination's keep regex names, which is `up` here: one series per
@@ -622,6 +641,7 @@ integrations:
               - otelcol_receiver_(accepted|refused|failed)_(metric_points|log_records)_total
               - otelcol_exporter_(sent|send_failed)_(metric_points|log_records)_total
               - otelcol_exporter_queue_(size|capacity)
+              - loki_process_dropped_lines(_by_label)?_total
 
 telemetryServices:
   kube-state-metrics:
