@@ -4939,7 +4939,7 @@ resource "grafana_rule_group" "burrito_health" {
 
 # Argo CD health — an Application that has sat OutOfSync for a day. Many of
 # the Applications on the minipc Argo are manual-sync (the data and supporting
-# units, the prod obs/playout holdouts, and most of the platform charts), so a
+# units, the prod obs holdouts, and most of the platform charts), so a
 # merged, CI-green change to one of them stays undelivered until someone clicks
 # Sync, and nothing else reports it: Argo's own notifications fire on a failed
 # sync or degraded health, and an undelivered change is neither. An autosynced
