@@ -1,7 +1,8 @@
 # Admission policies encoding rules the platform already follows by
 # convention. Delivered with the chart by the `kyverno` Argo Application.
 #
-# A policy starts Audit-only: a violation is recorded in a PolicyReport
+# A policy starts Audit-only unless its own comment says why it denies from
+# the start: a violation is recorded in a PolicyReport
 # (`kubectl get polr -A`, `kubectl get cpolr` for cluster-scoped objects) and
 # the request is admitted. A policy moves to Deny on its own once its reports
 # read clean. failurePolicy Ignore matches the chart's forced fail-open, so a

@@ -110,7 +110,7 @@ def test_each_layer_has_its_own_credential():
 def test_gcp_layers_authenticate_keylessly():
     # stage-1/prod-1 carry a google provider. Its credentials must be a
     # projected ServiceAccount token federated at STS — never a service
-    # account key, which is what gcp-terraform-auth-model rules out.
+    # account key: terraform's GCP auth is keyless by rule.
     objs = _synth()
     configs = {
         cm["metadata"]["name"]: json.loads(cm["data"]["credential-config.json"])

@@ -228,7 +228,8 @@ def test_only_the_stage_console_may_submit_a_workflow():
                 assert doc["metadata"]["name"] == "tripbot-console-workflows-submit"
 
 
-# Policies whose PolicyReports read clean, so they refuse admission.
+# Policies that refuse admission: their PolicyReports read clean, or (the Argo
+# sync one) they deny from the start.
 DENY_POLICIES = {
     "argo-sync-respects-ignore-differences",
     "prod-nfs-pv-soft-mount",

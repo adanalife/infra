@@ -1,7 +1,7 @@
 """Nothing a live pod mounts may come off the NAS.
 
 The stream path runs on node-local storage so a NAS link flap can't take the
-stream down (decisions/prod-stream-path-no-nas-dependency). The NFS PVs and the
+stream down. The NFS PVs and the
 `vlc-dashcam` / `obs-music` claims that bind them still exist — they're the
 staging side the localize Jobs mirror from — so re-pointing a live workload at
 one is a one-line change that renders as a plausible diff. This states the rule
