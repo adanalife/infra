@@ -321,7 +321,7 @@ def test_platform_gateway_appset_per_platform_cross_repo():
         _appset(_synth(**_DEV), "platform-gateway")
 
 
-def test_playout_appset_cross_repo_with_prod_holdout():
+def test_playout_appset_cross_repo_autosyncs_every_env():
     objs = _synth()
     po = _appset(objs, "playout")
     src = po["spec"]["template"]["spec"]["source"]
@@ -337,10 +337,12 @@ def test_playout_appset_cross_repo_with_prod_holdout():
     }
     assert gen["repoURL"] == "https://github.com/adanalife/playout.git"
     assert gen["revision"] == "main"
-    # prod playout feeds the live stream at cutover — deliberate manual sync
+    # prod playout autosyncs like stage (it hands off sub-second on a deploy):
+    # the patch gates on env alone, with no per-app holdout clause
     patch = po["spec"]["templatePatch"]
-    assert '(and (eq .env "prod-1") (eq .app "playout-twitch"))' in patch
-    assert '(and (eq .env "prod-1") (eq .app "playout-youtube"))' in patch
+    assert patch.startswith('{{- if or (eq .env "stage-1") (eq .env "prod-1") }}')
+    assert ".app" not in patch
+    assert "prune: true" in patch
     # selfHeal uniformly ON; playout replicas are runtime-owned so a console
     # scale-up of a parked platform sticks.
     assert "selfHeal: true" in patch

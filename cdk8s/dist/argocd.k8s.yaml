@@ -1274,7 +1274,7 @@ spec:
   syncPolicy:
     preserveResourcesOnDeletion: true
   templatePatch: |
-    {{- if and (or (eq .env "stage-1") (eq .env "prod-1")) (not (or (and (eq .env "prod-1") (eq .app "playout-twitch")) (and (eq .env "prod-1") (eq .app "playout-youtube")))) }}
+    {{- if or (eq .env "stage-1") (eq .env "prod-1") }}
     spec:
       syncPolicy:
         automated:

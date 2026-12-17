@@ -174,9 +174,10 @@ OBS_ENVS = ("stage-1", "prod-1", "development")
 # HTTPS — no deploy key / repo Secret. Its cdk8s/dist deploy units follow the
 # obs shape (one <env>-playout-<platform>.k8s.yaml per platform, one
 # Application each). Trunk-based (release-please): both envs track main; prod
-# stays release-gated by the image pin in versions.yaml. prod-1 playout is an
-# autosync holdout — it feeds the live stream at cutover, so its deploys stay
-# a deliberate manual sync (same reasoning as prod obs).
+# stays release-gated by the image pin in versions.yaml. prod-1 playout
+# autosyncs like stage: a merged release that changes the pod template rolls
+# the live playout pod on its own, and playout hands off sub-second on a
+# deploy. (Prod obs is the manual one — an obs restart drops the stream.)
 PLAYOUT_PROJECT = "playout"
 PLAYOUT_REPO_URL = "https://github.com/adanalife/playout.git"
 PLAYOUT_ENVS = ("stage-1", "prod-1")
@@ -791,13 +792,10 @@ class ArgoCD(Construct):
                 app_name_tmpl="{{.env}}-{{.app}}",
                 include_tmpl="{{.env}}-{{.app}}.k8s.yaml",
                 prune_disabled=False,
+                # Every env autosyncs, prod included: playout hands off
+                # sub-second on a deploy, so a rollout mid-stream is safe —
+                # unlike prod obs, whose restart drops the live stream.
                 automated_envs=autosync_envs,
-                # prod playout feeds the live stream at cutover, so its deploys
-                # stay a deliberate manual sync — same reasoning as prod obs.
-                automated_holdouts=(
-                    ("prod-1", "playout-twitch"),
-                    ("prod-1", "playout-youtube"),
-                ),
                 # Runtime-owned replicas: playout parks at 0 in dist and scales up
                 # via the console; Argo ignores .spec.replicas so the scale sticks.
                 ignore_replicas=True,
