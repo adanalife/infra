@@ -169,8 +169,10 @@ resource "grafana_synthetic_monitoring_check" "guessr_admin" {
 # Neither needs a credential. Twitch serves a channel's preview thumbnail with
 # 200 while it is live and 302s to a placeholder image while it is not, so the
 # check refuses redirects and wants the 200. YouTube's /live path renders the
-# live video while there is one, with a canonical link to its watch page, and
-# the channel page otherwise.
+# live video's watch page while there is one, and the channel page otherwise.
+# A datacenter probe gets the watch page behind a "confirm you're not a bot"
+# player wall, with the canonical link blanked to "undefined", but the view
+# counter still carries "isLive":true -- which no channel page does.
 #
 # One probe each, in the US: the answer is the same from every region, and
 # YouTube can put a consent page in front of a European probe. Five minutes,
@@ -212,7 +214,7 @@ resource "grafana_synthetic_monitoring_check" "youtube_live" {
       method                          = "GET"
       ip_version                      = "V4"
       valid_status_codes              = [200]
-      fail_if_body_not_matches_regexp = ["<link rel=\"canonical\" href=\"https://www\\.youtube\\.com/watch\\?v="]
+      fail_if_body_not_matches_regexp = ["\"isLive\":true"]
     }
   }
 }
