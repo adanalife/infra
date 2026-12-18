@@ -42,6 +42,7 @@ spec:
         - argocd
         - burrito
         - burrito-system
+        - gatus
         - kmsg
         - kube-system
         - monitoring
