@@ -80,7 +80,7 @@ def test_alert_pages_on_exactly_the_paging_groups():
 def test_every_endpoint_group_is_known():
     from adanalife_k8s.constructs.gatus import PAGING_GROUPS
 
-    context = {"upstream", "public", "nas", "stage", "forum"}
+    context = {"upstream", "stream", "public", "nas", "stage", "forum"}
     groups = {e["group"] for e in _config(_synth())["endpoints"]}
     assert groups <= set(PAGING_GROUPS) | context
 
@@ -115,3 +115,16 @@ def test_postgres_policy_admits_gatus_in_prod_only():
     # A missing rule fails as a silent TCP timeout, not an error.
     assert "gatus" in _data_policy_sources("prod-1")
     assert "gatus" not in _data_policy_sources("stage-1")
+
+
+def test_framerate_rules_exist_in_terraform():
+    # A renamed rule would leave its probe green forever.
+    import pathlib
+
+    from adanalife_k8s.constructs.gatus import FRAMERATE_RULES
+
+    tf = (
+        pathlib.Path(__file__).parents[3] / "terraform/platform/grafana-alerts.tf"
+    ).read_text()
+    for rule in FRAMERATE_RULES:
+        assert f'"{rule}"' in tf, rule

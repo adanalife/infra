@@ -203,6 +203,42 @@ data:
       - '[STATUS] == 200'
       - '[BODY] == pat(*"board"*)'
       - '[CERTIFICATE_EXPIRATION] > 336h'
+    - name: stream unwatchable (sustained heavy frame-skip)
+      group: stream
+      url: https://adanalife.grafana.net/api/alertmanager/grafana/api/v2/alerts?active=true&filter=alertname%3D%22OBS%3A+stream+unwatchable+%28sustained+heavy+frame-skip%29%22
+      interval: 60s
+      headers:
+        Authorization: Bearer ${GRAFANA_API_TOKEN}
+      conditions:
+      - '[STATUS] == 200'
+      - '[BODY] == pat(\[\]*)'
+    - name: stream output skipping frames
+      group: stream
+      url: https://adanalife.grafana.net/api/alertmanager/grafana/api/v2/alerts?active=true&filter=alertname%3D%22OBS%3A+stream+output+skipping+frames%22
+      interval: 60s
+      headers:
+        Authorization: Bearer ${GRAFANA_API_TOKEN}
+      conditions:
+      - '[STATUS] == 200'
+      - '[BODY] == pat(\[\]*)'
+    - name: render thread skipping frames
+      group: stream
+      url: https://adanalife.grafana.net/api/alertmanager/grafana/api/v2/alerts?active=true&filter=alertname%3D%22OBS%3A+render+thread+skipping+frames%22
+      interval: 60s
+      headers:
+        Authorization: Bearer ${GRAFANA_API_TOKEN}
+      conditions:
+      - '[STATUS] == 200'
+      - '[BODY] == pat(\[\]*)'
+    - name: output thread skipping frames
+      group: stream
+      url: https://adanalife.grafana.net/api/alertmanager/grafana/api/v2/alerts?active=true&filter=alertname%3D%22OBS%3A+output+thread+skipping+frames%22
+      interval: 60s
+      headers:
+        Authorization: Bearer ${GRAFANA_API_TOKEN}
+      conditions:
+      - '[STATUS] == 200'
+      - '[BODY] == pat(\[\]*)'
     - name: dsm
       group: nas
       url: tcp://192.168.40.100:5001
@@ -237,6 +273,27 @@ data:
       - '[BODY].status == ok'
       - '[CERTIFICATE_EXPIRATION] > 336h'
 ---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  labels:
+    app.kubernetes.io/name: gatus
+    app.kubernetes.io/part-of: infra
+  name: gatus-grafana
+  namespace: gatus
+spec:
+  data:
+    - remoteRef:
+        key: /k8s/tripbot-console/grafana-cloud-metrics
+        property: GRAFANA_API_TOKEN
+      secretKey: GRAFANA_API_TOKEN
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: aws-parameterstore-cluster
+  target:
+    name: gatus-grafana
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -255,7 +312,7 @@ spec:
   template:
     metadata:
       annotations:
-        adanalife.dev/config-hash: 987819bfeb
+        adanalife.dev/config-hash: 141218dc41
         prometheus.io/port: "8080"
         prometheus.io/scrape: "true"
       labels:
@@ -265,6 +322,11 @@ spec:
         - env:
             - name: GATUS_CONFIG_PATH
               value: /config/config.yaml
+            - name: GRAFANA_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  key: GRAFANA_API_TOKEN
+                  name: gatus-grafana
           image: ghcr.io/twin/gatus:v5.38.0
           name: gatus
           ports:

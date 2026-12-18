@@ -19,7 +19,8 @@ long-term record.
 Groups split by who acts on a failure. `PAGING_GROUPS` are ours to fix and the
 gatus-health rule pages on them; the rest are context for reading an incident:
 `upstream` (the services the stream and the cluster lean on, to answer "us or
-them?"), `public` (the public sites from inside, to read beside Synthetic
+them?"), `stream` (Grafana's frame-skip alerts, red while one fires, which
+Grafana already pages on), `public` (the public sites from inside, to read beside Synthetic
 Monitoring, which already pages on them), `nas` (the live path must not depend on
 it), `stage` and `forum` (a toy that must not page). A new group is non-paging
 until it is listed.
@@ -35,10 +36,13 @@ subnet route).
 
 from __future__ import annotations
 
+from urllib.parse import urlencode
+
 import imports.k8s as k8s
 import yaml
 from constructs import Construct
 
+from adanalife_k8s import eso
 from adanalife_k8s.naming import (
     CONFIG_HASH_ANNOTATION,
     config_hash,
@@ -56,6 +60,10 @@ INTERVAL = "60s"
 DATA_CLAIM = "gatus-data"
 # cert-manager renews 30 days out, so under 14 days left means renewal is failing.
 CERT_FLOOR = "[CERTIFICATE_EXPIRATION] > 336h"
+GRAFANA_URL = "https://adanalife.grafana.net"
+# The console's Viewer token for the same stack, in the same prod account.
+GRAFANA_TOKEN_SECRET = "gatus-grafana"
+GRAFANA_TOKEN_PARAM = "/k8s/tripbot-console/grafana-cloud-metrics"
 
 
 def _tcp(name: str, group: str, host: str, port: int) -> dict:
@@ -111,6 +119,30 @@ def _dns(name: str, query_type: str, expect: str) -> dict:
         "conditions": ["[DNS_RCODE] == NOERROR", f"[BODY] == {expect}"],
     }
 
+
+def _firing(rule: str) -> dict:
+    # Grafana's alertmanager, filtered to one rule; any platform firing it is
+    # red. Gatus expands ${GRAFANA_API_TOKEN} from the pod env at load.
+    # pat() rather than len(): a root-array len() misreads a body with a
+    # trailing newline, and `\[\]*` matches the empty list either way.
+    query = urlencode({"active": "true", "filter": f'alertname="{rule}"'})
+    return {
+        "name": rule.removeprefix("OBS: "),
+        "group": "stream",
+        "url": f"{GRAFANA_URL}/api/alertmanager/grafana/api/v2/alerts?{query}",
+        "interval": INTERVAL,
+        "headers": {"Authorization": "Bearer ${GRAFANA_API_TOKEN}"},
+        "conditions": ["[STATUS] == 200", r"[BODY] == pat(\[\]*)"],
+    }
+
+
+# Rule names in terraform/platform/grafana-alerts.tf's stream-health group.
+FRAMERATE_RULES = (
+    "OBS: stream unwatchable (sustained heavy frame-skip)",
+    "OBS: stream output skipping frames",
+    "OBS: render thread skipping frames",
+    "OBS: output thread skipping frames",
+)
 
 PAGING_GROUPS = ("data", "apps", "lan-ingress", "dns", "domains")
 MINIPC_LAN_IP = "192.168.40.111"
@@ -209,6 +241,7 @@ ENDPOINTS = [
         '[BODY] == pat(*"board"*)',
         CERT_FLOOR,
     ),
+    *(_firing(rule) for rule in FRAMERATE_RULES),
     _tcp("dsm", "nas", NAS_IP, 5001),
     _tcp("nfs", "nas", NAS_IP, 2049),
     _tcp("nut", "nas", NAS_IP, 3493),
@@ -257,10 +290,37 @@ class Gatus(Construct):
             data=config,
         )
 
+        # Cluster store: the gatus namespace has no eso-aws-credentials.
+        eso.external_secret(
+            self,
+            "grafana-token",
+            name=GRAFANA_TOKEN_SECRET,
+            namespace=NAMESPACE,
+            store=eso.CLUSTER_STORE,
+            labels=labels,
+            data=[
+                eso.ESData(
+                    secret_key="GRAFANA_API_TOKEN",
+                    key=GRAFANA_TOKEN_PARAM,
+                    property="GRAFANA_API_TOKEN",
+                )
+            ],
+        )
+
         container = k8s.Container(
             name=NAME,
             image=IMAGE,
-            env=[k8s.EnvVar(name="GATUS_CONFIG_PATH", value="/config/config.yaml")],
+            env=[
+                k8s.EnvVar(name="GATUS_CONFIG_PATH", value="/config/config.yaml"),
+                k8s.EnvVar(
+                    name="GRAFANA_API_TOKEN",
+                    value_from=k8s.EnvVarSource(
+                        secret_key_ref=k8s.SecretKeySelector(
+                            name=GRAFANA_TOKEN_SECRET, key="GRAFANA_API_TOKEN"
+                        )
+                    ),
+                ),
+            ],
             ports=[k8s.ContainerPort(name="http", container_port=PORT)],
             readiness_probe=k8s.Probe(
                 http_get=k8s.HttpGetAction(
