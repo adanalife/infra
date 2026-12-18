@@ -198,7 +198,7 @@ resource "grafana_synthetic_monitoring_check" "twitch_live" {
 
 resource "grafana_synthetic_monitoring_check" "youtube_live" {
   job       = "youtube-live"
-  target    = "https://www.youtube.com/channel/UC8Q7uFC1Xyr2ZnTWOk9Aizg/live"
+  target    = "https://www.youtube.com/@adanalife_/live"
   enabled   = true
   frequency = 300000
   timeout   = 10000
