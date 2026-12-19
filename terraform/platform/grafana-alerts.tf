@@ -475,7 +475,7 @@ resource "grafana_notification_policy" "root" {
     group_by        = ["grafana_folder", "alertname"]
     group_wait      = "30s"
     group_interval  = "5m"
-    repeat_interval = "24h"
+    repeat_interval = "1d"
   }
 }
 
@@ -4961,7 +4961,7 @@ resource "grafana_rule_group" "argocd_health" {
 
   rule {
     name           = "Argo CD app OutOfSync for over a day"
-    for            = "24h"
+    for            = "1d"
     condition      = "C"
     no_data_state  = "OK"
     exec_err_state = "Alerting"
