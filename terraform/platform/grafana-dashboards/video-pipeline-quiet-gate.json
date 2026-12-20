@@ -1,0 +1,377 @@
+{
+  "uid": "video-pipeline-quiet-gate",
+  "title": "16 — Video Pipeline: Quiet Gate",
+  "description": "How long video-pipeline's heavy work waits for a lull in the live audience (the wait-for-quiet step), what it runs once let through, and the stream's frame skips beside both. The wait and heavy-step series are workflow-controller custom metrics defined in video-pipeline's cdk8s/pipeline_workflows.py.",
+  "tags": [
+    "video-pipeline",
+    "argo-workflows",
+    "obs"
+  ],
+  "timezone": "browser",
+  "editable": true,
+  "schemaVersion": 39,
+  "refresh": "1m",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Holding now ☾",
+      "description": "Waits for a quiet audience holding right now: a hold's realtime gauge still climbing. One waiter holds at a time (a mutex); the rest queue behind it.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__DS_PROMETHEUS__"
+          },
+          "expr": "count(changes(argo_workflows_video_pipeline_quiet_holding_seconds{stage!~\"probe.*\"}[2m]) > 0) or vector(0)",
+          "legendFormat": "",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Queued behind the waiter",
+      "description": "Pieces and jobs queued on the wait-for-quiet mutex without a pod, each taking its own look when its turn comes. From Argo's lock metrics, which carry stage-1's namespace and so live in the in-cluster store only.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 6,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__DS_PROMETHEUS__"
+          },
+          "expr": "max(argo_workflows_locks_pending{lock_name=\"video-pipeline-wait-for-quiet\"}) or vector(0)",
+          "legendFormat": "",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Held, last 24h",
+      "description": "Seconds every finished wait added to the quiet-wait counter over the last day. A hold still in progress counts once it lets its piece through.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__DS_PROMETHEUS__"
+          },
+          "expr": "sum(increase(argo_workflows_video_pipeline_quiet_wait_seconds{stage!~\"probe.*\"}[24h])) or vector(0)",
+          "legendFormat": "",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Held, last 7d",
+      "description": "The same over the last week.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 18,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "colorMode": "background",
+        "graphMode": "none"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__DS_PROMETHEUS__"
+          },
+          "expr": "sum(increase(argo_workflows_video_pipeline_quiet_wait_seconds{stage!~\"probe.*\"}[7d])) or vector(0)",
+          "legendFormat": "",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Held per day, by the stage it guarded",
+      "description": "Hours the pipeline waited for a quiet audience each day, split by what the wait stood in front of: a lane's render or embed, or a model job by name.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "h",
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "stacking": {
+              "mode": "normal"
+            },
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__DS_PROMETHEUS__"
+          },
+          "expr": "sum by (stage) (increase(argo_workflows_video_pipeline_quiet_wait_seconds{stage!~\"probe.*\"}[1d])) / 3600",
+          "legendFormat": "{{stage}}",
+          "interval": "1d"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Held vs working",
+      "description": "What the pipeline is doing minute by minute: holding for a quiet audience, or running a heavy step (auto-trim, render, embed, a model job), each read off its realtime gauge still climbing.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 13
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "stacking": {
+              "mode": "normal"
+            },
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__DS_PROMETHEUS__"
+          },
+          "expr": "count(changes(argo_workflows_video_pipeline_quiet_holding_seconds{stage!~\"probe.*\"}[2m]) > 0)",
+          "legendFormat": "holding ☾"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__DS_PROMETHEUS__"
+          },
+          "expr": "count by (step) (changes(argo_workflows_video_pipeline_heavy_step_seconds{step!=\"probe\"}[2m]) > 0)",
+          "legendFormat": "working: {{step}}"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "OBS skipped frames beside the pipeline",
+      "description": "prod's encoder skip rates (the frame-skip alerts' inputs), to read against the heavy steps above: a skip spike under a working band is the pipeline, one under a holding band is not.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 21
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15,
+            "stacking": {
+              "mode": "none"
+            },
+            "lineWidth": 1
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__DS_PROMETHEUS__"
+          },
+          "expr": "max by (service_platform) (rate(obs_output_skipped_frames{service_name=\"tripbot\", deployment_environment=\"prod-1\"}[5m]))",
+          "legendFormat": "output · {{service_platform}}"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "__DS_PROMETHEUS__"
+          },
+          "expr": "max by (service_platform) (rate(obs_render_skipped_frames{service_name=\"tripbot\", deployment_environment=\"prod-1\"}[5m]))",
+          "legendFormat": "render · {{service_platform}}"
+        }
+      ]
+    }
+  ]
+}
