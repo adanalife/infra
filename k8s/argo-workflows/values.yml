@@ -10,14 +10,24 @@
 # kept for the ttlStrategy below). Add the artifact repo the first time a
 # workflow needs to hand a file to a step that doesn't share its volume.
 crds:
-  # Templated CRDs applied as ordinary resources, reconciled by Argo CD like
-  # every other manifest. The chart's default (full=true) installs them from a
-  # pre-install hook Job instead. Minified CRDs
-  # (x-kubernetes-preserve-unknown-fields) are fully functional and small
-  # enough to apply without tripping the 256KB client-side apply limit.
+  # Full CRDs, with the complete OpenAPI schema. The minified ones leave a
+  # WorkflowTemplate's `spec` schemaless (x-kubernetes-preserve-unknown-fields),
+  # and Argo CD's server-side-apply diff, which every app here uses, then reads
+  # a change inside that `spec` as Synced and never deploys it. The full CRDs
+  # are too large to template, so the chart applies them server-side from a
+  # pre-install/pre-upgrade hook Job, which Argo CD runs as a PreSync hook.
   install: true
   keep: true
-  full: false
+  full: true
+  upgradeJob:
+    # The install pod applies eight CRDs and exits; Kyverno's
+    # require-requests-limits policy wants both set.
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        memory: 256Mi
 
 controller:
   # Three workflows at a time. A video-pipeline batch holds two — itself and the
