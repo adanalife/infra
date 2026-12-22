@@ -56,7 +56,12 @@ from adanalife_k8s.naming import (
 # pulls, and these are cluster pulls.
 # shortcut: liquidsoap comes off Docker Hub; mirror it via a
 # mirror-base-images.yml pair if a pull ever hits the Hub rate limit.
-ICECAST_IMAGE = "ghcr.io/libretime/icecast:2.5.0-alpine"
+# Pinned to 2.4.4 on purpose: 2.5.0 keeps ~1.8 kB of heap for every metadata
+# update a source sends (1,000 `updinfo` calls on one mount: +1.8 MiB on 2.5.0,
+# flat on 2.4.4), which is a track change on five mounts all day, until the
+# container reaches its memory limit and every mount drops. Re-run that count
+# against a newer release before moving off 2.4.4.
+ICECAST_IMAGE = "ghcr.io/libretime/icecast:2.4.4-alpine"
 LIQUIDSOAP_IMAGE = "docker.io/savonet/liquidsoap:v2.4.6"
 
 NAME = "radio"
