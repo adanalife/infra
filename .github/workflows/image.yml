@@ -38,6 +38,10 @@ on:
         description: Docker build args, one `KEY=value` per line.
         type: string
         default: ""
+      target:
+        description: Dockerfile stage to build, for a repo whose one Dockerfile holds more than one image. Empty builds the last stage.
+        type: string
+        default: ""
     secrets:
       DISCORD_WEBHOOK_ALERTS:
         description: Where a failed build is reported. A failed :main build otherwise says nothing — whatever deploys :main keeps pulling the previous commit.
@@ -99,6 +103,7 @@ jobs:
           tags: ${{ steps.refs.outputs.tags }}
           push: true
           build-args: ${{ inputs.build-args }}
+          target: ${{ inputs.target }}
           # Layer cache in the image's own GHCR repo. The runner starts with an
           # empty daemon every job, so the cache has to live off-box; a registry
           # cache pulls the layers it needs from the registry the build already
