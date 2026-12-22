@@ -4883,6 +4883,9 @@ resource "grafana_rule_group" "burrito_health" {
     # non-empty plan holds the status for all but the samples it spends
     # `running`, about 97% of a day, so 90% separates the two with room on both
     # sides.
+    # A notice, so it stays off the phone and the Live Activity: a plan a day
+    # old is usually an apply that is simply queued. The week-long rule after
+    # it is the one that pages.
     # The denominator is the scrape count of the controller itself, summed so a
     # restarted pod's two `up` series still make one scalar.
     for            = "1h"
@@ -4893,6 +4896,60 @@ resource "grafana_rule_group" "burrito_health" {
     annotations = {
       summary     = "Terraform layer {{ $labels.layer_name }} has had an unapplied plan for a day — a merged change is not live"
       description = "burrito_terraform_layer_status{layer_name=\"{{ $labels.layer_name }}\", status=\"warning\"} has held for over 90% of the last 24h: Burrito's hourly plan for this workspace keeps coming back non-empty. Usually that is a merged change waiting for its apply — on the platform layer that includes alert rules and dashboards, which watch nothing until then. Read the plan in the UI at https://burrito.prod.whereisdana.today, then apply the workspace from a laptop (`task tf:{core,platform,stage,prod,prod-data}:apply` in the infra repo). If nothing was merged, the plan is real drift: something changed the resource out of band. no_data is OK: the gauge drops the warning label once the plan is empty."
+    }
+    labels = {
+      severity = "notice"
+      service  = "monitoring"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 600
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "sum by (layer_name) (count_over_time(burrito_terraform_layer_status{status=\"warning\"}[24h])) / scalar(sum(count_over_time(up{job=\"burrito-controllers\"}[24h])))"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [0.9] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+
+  rule {
+    name = "Terraform layer has had an unapplied plan for a week"
+    # The same share as the day-long rule above, over seven days.
+    for            = "1h"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Alerting"
+
+    annotations = {
+      summary     = "Terraform layer {{ $labels.layer_name }} has had an unapplied plan for a week — a merged change is not live"
+      description = "burrito_terraform_layer_status{layer_name=\"{{ $labels.layer_name }}\", status=\"warning\"} has held for over 90% of the last 7 days: Burrito's hourly plan for this workspace keeps coming back non-empty. Usually that is a merged change waiting for its apply — on the platform layer that includes alert rules and dashboards, which watch nothing until then. Read the plan in the UI at https://burrito.prod.whereisdana.today, then apply the workspace from a laptop (`task tf:{core,platform,stage,prod,prod-data}:apply` in the infra repo). If nothing was merged, the plan is real drift: something changed the resource out of band. no_data is OK: the gauge drops the warning label once the plan is empty."
     }
     labels = {
       severity = "warning"
@@ -4908,7 +4965,7 @@ resource "grafana_rule_group" "burrito_health" {
       datasource_uid = data.grafana_data_source.prometheus.uid
       model = jsonencode({
         refId         = "A"
-        expr          = "sum by (layer_name) (count_over_time(burrito_terraform_layer_status{status=\"warning\"}[24h])) / scalar(sum(count_over_time(up{job=\"burrito-controllers\"}[24h])))"
+        expr          = "sum by (layer_name) (count_over_time(burrito_terraform_layer_status{status=\"warning\"}[7d])) / scalar(sum(count_over_time(up{job=\"burrito-controllers\"}[7d])))"
         instant       = true
         intervalMs    = 60000
         maxDataPoints = 43200
