@@ -578,8 +578,11 @@ class Radio(Construct):
                                 ),
                                 security_context=locked_down,
                                 resources=k8s.ResourceRequirements(
-                                    requests={"cpu": q("20m"), "memory": q("32Mi")},
-                                    limits={"memory": q("128Mi")},
+                                    # Icecast's heap grows ~2.5 MiB a day with
+                                    # the stations on air; the limit is what a
+                                    # pod holds in six months.
+                                    requests={"cpu": q("20m"), "memory": q("64Mi")},
+                                    limits={"memory": q("512Mi")},
                                 ),
                                 volume_mounts=[run],
                             ),
@@ -610,7 +613,7 @@ class Radio(Construct):
                                 ),
                                 # One 128k MP3 encode per station.
                                 resources=k8s.ResourceRequirements(
-                                    requests={"cpu": q("100m"), "memory": q("128Mi")},
+                                    requests={"cpu": q("300m"), "memory": q("256Mi")},
                                     limits={"memory": q("512Mi")},
                                 ),
                                 volume_mounts=[
