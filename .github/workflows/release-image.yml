@@ -115,28 +115,32 @@ jobs:
 
   notify:
     needs: [build]
-    # action-discord is a `using: docker` action, and the self-hosted pool has
-    # no docker socket to build it with.
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # A private caller announces from arc-amd64 for the reason `alert` below
+    # gives; a public caller stays hosted.
+    runs-on: ${{ github.event.repository.private && 'arc-amd64' || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    env:
+      DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
     steps:
       # A workflow_dispatch run re-deploys a tag that already shipped, which is
       # operational rather than news, so only the release itself announces.
       # The alert below stays unconditional: a re-deploy going red is exactly
       # the case worth paging on.
       - name: Discord notification
-        if: github.event_name != 'workflow_dispatch'
+        if: github.event_name != 'workflow_dispatch' && env.DISCORD_WEBHOOK != ''
         # A rotated or deleted webhook returns 404 and must not fail a release
         # that already shipped; the notification is best-effort.
         continue-on-error: true
-        uses: Ilshidur/action-discord@0.4.0
         env:
-          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          REPO: ${{ github.repository }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
           VERSION_TAG: ${{ needs.build.outputs.tag }}
-        with:
-          # Link the tagged CHANGELOG.md, not a payload `compare` URL: one wording
-          # fleet-wide, so a release reads the same whichever repo it came from.
-          args: 'New release for [{{ EVENT_PAYLOAD.repository.full_name }}]({{ EVENT_PAYLOAD.repository.html_url }}): [{{ VERSION_TAG }}]({{ EVENT_PAYLOAD.repository.html_url }}/blob/{{ VERSION_TAG }}/CHANGELOG.md)'
+        # Link the tagged CHANGELOG.md, not a compare URL: one wording
+        # fleet-wide, so a release reads the same whichever repo it came from.
+        run: |
+          set -euo pipefail
+          jq -n --arg c "New release for [${REPO}](${REPO_URL}): [${VERSION_TAG}](${REPO_URL}/blob/${VERSION_TAG}/CHANGELOG.md)" '{content: $c}' \
+            | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$DISCORD_WEBHOOK"
 
   # Nothing else says a release went red. The release PR merged green long
   # before the tag ran, so the only record is this run's own entry in a run
@@ -157,9 +161,8 @@ jobs:
     env:
       DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_ALERTS }}
     steps:
-      # curl rather than Ilshidur/action-discord: that is a Docker container
-      # action, and the arc-amd64 pool has no Docker daemon. Both pools carry
-      # curl and jq.
+      # curl rather than a Docker container action: the arc-amd64 pool has no
+      # Docker daemon. Both pools carry curl and jq.
       - name: Alert Discord on failure
         if: env.DISCORD_WEBHOOK != ''
         continue-on-error: true
