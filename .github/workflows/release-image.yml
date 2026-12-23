@@ -30,9 +30,13 @@ on:
         description: Extra Docker build args, one `KEY=value` per line. `VERSION` (the bare X.Y.Z) is always passed.
         type: string
         default: ""
+      target:
+        description: Dockerfile stage to build, for a repo whose one Dockerfile holds more than one image. Empty builds the last stage.
+        type: string
+        default: ""
     secrets:
       DISCORD_WEBHOOK:
-        description: Where a shipped release is announced.
+        description: Where a shipped release is announced. A repo that releases more than one image passes it to one call, so a release is announced once.
         required: false
       DISCORD_WEBHOOK_ALERTS:
         description: Where a failed release is reported.
@@ -103,6 +107,7 @@ jobs:
         with:
           context: ${{ inputs.context }}
           platforms: linux/amd64
+          target: ${{ inputs.target }}
           tags: ${{ steps.meta.outputs.tags }}
           push: true
           build-args: |
