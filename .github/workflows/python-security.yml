@@ -17,6 +17,12 @@ on:
         description: The package directory bandit scans.
         type: string
         default: src
+      pip-audit-args:
+        description: >-
+          Extra pip-audit arguments, word-split — `--ignore-vuln <id>` for an
+          advisory with no fixed release. The caller's comment says why.
+        type: string
+        default: ''
     secrets:
       DISCORD_WEBHOOK_ALERTS:
         description: Where a failed scheduled run is reported. A cron run notifies nobody otherwise.
@@ -57,9 +63,12 @@ jobs:
         # (and works for a dependency PyPI can't resolve, like torch's +cpu
         # builds from a custom index). The explicit --cache-dir skips
         # platformdirs, which refuses an ARC runner's group-writable $HOME.
+        env:
+          PIP_AUDIT_ARGS: ${{ inputs.pip-audit-args }}
         run: |
           uv sync --frozen --no-dev
-          uv run --no-sync --with pip-audit pip-audit --cache-dir "$RUNNER_TEMP/pip-audit-cache"
+          # shellcheck disable=SC2086 # word-split on purpose: one input, several arguments
+          uv run --no-sync --with pip-audit pip-audit --cache-dir "$RUNNER_TEMP/pip-audit-cache" $PIP_AUDIT_ARGS
 
   # Scheduled runs only: a PR or push red already shows on the PR or commit.
   alert:
