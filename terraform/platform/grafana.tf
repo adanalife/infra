@@ -63,6 +63,14 @@ resource "grafana_folder" "tripbot" {
   title = "TripBot"
 }
 
+# Dashboards about the cluster and the node rather than the stream: what a
+# pod, the minipc or the iGPU is doing, whichever service runs on it. The
+# alert rules stay in the TripBot folder — the notification policy groups on
+# grafana_folder.
+resource "grafana_folder" "platform" {
+  title = "Platform"
+}
+
 # Experimental dashboards that demo visualization techniques — heatmaps,
 # state timelines, Paretos, direct labeling, small multiples — on real
 # tripbot/vlc data. Once a technique earns its keep the panel is
@@ -118,6 +126,16 @@ locals {
     "kubernetes-views-pods",   # grafana.com/dashboards/15760 — modern pods view
     "node-exporter-full",      # grafana.com/dashboards/1860
   ])
+  # The subset of dashboard_files filed under the Platform folder; the rest
+  # stay in TripBot. Moving a dashboard between the two is a one-line edit
+  # here — its uid, and so every link to it, is unchanged.
+  platform_dashboard_files = toset([
+    "igpu-performance",
+    "platform-services",
+    "kubernetes-views-global",
+    "kubernetes-views-pods",
+    "node-exporter-full",
+  ])
   dashboard_substitutions = {
     # Dashboards read the in-cluster VictoriaMetrics over PDC
     # (grafana-victoria-metrics.tf), not the cloud Mimir tenant: VM holds
@@ -137,7 +155,7 @@ locals {
 
 resource "grafana_dashboard" "tripbot" {
   for_each = local.dashboard_files
-  folder   = grafana_folder.tripbot.uid
+  folder   = contains(local.platform_dashboard_files, each.key) ? grafana_folder.platform.uid : grafana_folder.tripbot.uid
   # Wrapped in sensitive() so plan/apply renders "(sensitive value)" instead
   # of the full JSON diff — the dashboards are dashboards-as-code from the
   # files in ./grafana-dashboards/, and the noisy multi-thousand-line diffs
