@@ -8,6 +8,7 @@ StatefulSet), and the env gate (prod-1 stays legacy-only until the stage PITR
 drill passes).
 """
 
+import yaml
 from cdk8s import Chart
 from cdk8s import Testing as K8sTesting
 
@@ -77,6 +78,27 @@ def test_cluster_pods_inherit_scrape_annotations():
     ]
     assert annotations["prometheus.io/scrape"] == "true"
     assert annotations["prometheus.io/port"] == "9187"
+
+
+def test_cluster_reads_the_table_stats_queries_after_the_defaults():
+    objs = _synth("prod-1")
+    # the operator's webhook adds its default entry when missing, and the list
+    # is compared whole — default first keeps the Application in sync
+    assert _cluster(objs)["spec"]["monitoring"]["customQueriesConfigMap"] == [
+        {"name": "cnpg-default-monitoring", "key": "queries"},
+        {"name": "pg-table-stats", "key": "queries"},
+    ]
+    cm = _by(objs, "ConfigMap", "pg-table-stats")[0]
+    assert cm["metadata"]["namespace"] == "prod-1-data"
+    assert cm["metadata"]["labels"]["cnpg.io/reload"] == "true"
+    queries = yaml.safe_load(cm["data"]["queries"])["pg_stat_user_tables"]
+    # stats views are per database; the exporter's default target is `postgres`
+    assert queries["target_databases"] == ["tripbot"]
+    usage = {k: v["usage"] for m in queries["metrics"] for k, v in m.items()}
+    for column in usage:
+        assert column in queries["query"]
+    assert usage["seq_tup_read"] == "COUNTER"
+    assert usage["relname"] == "LABEL"
 
 
 def test_cluster_archive_timeout_bounds_the_rpo():

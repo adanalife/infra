@@ -31,6 +31,9 @@ Emitted where `env.cnpg` is on (stage-1, prod-1). Objects:
     at 1Gi (2026-06-15).
   * ScheduledBackup — daily base backup; WAL segments stream continuously
     regardless.
+  * ConfigMap `pg-table-stats` — one custom exporter query over
+    `pg_stat_user_tables`, so "is this table read by sequential scan" is a
+    PromQL question (`cnpg_pg_stat_user_tables_*`) instead of a psql session.
 """
 
 from __future__ import annotations
@@ -66,6 +69,55 @@ _DB_NAME = "tripbot"
 _DB_OWNER = "tripbot"
 
 # SSM parameter paths (terraform-owned; see terraform/*/postgres-wal.tf).
+TABLE_STATS_CONFIGMAP = "pg-table-stats"
+# The operator's own query set. Its webhook adds this entry to any Cluster that
+# lacks it, and the list is compared whole, so the Cluster names it first.
+_DEFAULT_QUERIES_CONFIGMAP = "cnpg-default-monitoring"
+
+# Per-table scan counters for the application database. A table that needs an
+# index shows as seq_tup_read climbing far faster than idx_tup_fetch on a
+# table whose live_tuples is large; small tables scan sequentially by design.
+_TABLE_STATS_QUERIES = f"""\
+pg_stat_user_tables:
+  query: |
+    SELECT current_database() AS datname
+      , schemaname
+      , relname
+      , seq_scan
+      , seq_tup_read
+      , COALESCE(idx_scan, 0) AS idx_scan
+      , COALESCE(idx_tup_fetch, 0) AS idx_tup_fetch
+      , n_live_tup AS live_tuples
+    FROM pg_catalog.pg_stat_user_tables
+  target_databases:
+    - {_DB_NAME}
+  metrics:
+    - datname:
+        usage: "LABEL"
+        description: "Name of the database"
+    - schemaname:
+        usage: "LABEL"
+        description: "Name of the schema"
+    - relname:
+        usage: "LABEL"
+        description: "Name of the table"
+    - seq_scan:
+        usage: "COUNTER"
+        description: "Number of sequential scans started on the table"
+    - seq_tup_read:
+        usage: "COUNTER"
+        description: "Number of live rows read by sequential scans"
+    - idx_scan:
+        usage: "COUNTER"
+        description: "Number of index scans started on the table"
+    - idx_tup_fetch:
+        usage: "COUNTER"
+        description: "Number of live rows fetched by index scans"
+    - live_tuples:
+        usage: "GAUGE"
+        description: "Estimated number of live rows"
+"""
+
 _CREDS_SM = "/k8s/postgres/credentials"
 _WAL_SM = "/k8s/postgres/wal-s3-credentials"
 
@@ -164,6 +216,22 @@ class CnpgCluster(Construct):
             )
         )
 
+        # --- pg-table-stats: the custom exporter query ---
+        # `cnpg.io/reload` makes the operator re-read the queries on an edit,
+        # with no instance restart.
+        queries = cdk8s.ApiObject(
+            self,
+            "table-stats",
+            api_version="v1",
+            kind="ConfigMap",
+            metadata=_meta(
+                TABLE_STATS_CONFIGMAP, ns, {**labels, "cnpg.io/reload": "true"}
+            ),
+        )
+        queries.add_json_patch(
+            cdk8s.JsonPatch.add("/data", {"queries": _TABLE_STATS_QUERIES})
+        )
+
         # --- Cluster: single instance, import-bootstrapped from the legacy STS ---
         cluster = cdk8s.ApiObject(
             self,
@@ -196,6 +264,12 @@ class CnpgCluster(Construct):
                             "prometheus.io/scrape": "true",
                             "prometheus.io/port": "9187",
                         }
+                    },
+                    "monitoring": {
+                        "customQueriesConfigMap": [
+                            {"name": _DEFAULT_QUERIES_CONFIGMAP, "key": "queries"},
+                            {"name": TABLE_STATS_CONFIGMAP, "key": "queries"},
+                        ]
                     },
                     "storage": {
                         "size": env.postgres_size,

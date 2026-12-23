@@ -193,6 +193,56 @@ spec:
       compression: gzip
   retentionPolicy: 30d
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/name: pg
+    app.kubernetes.io/part-of: tripbot
+    cnpg.io/reload: "true"
+  name: pg-table-stats
+  namespace: stage-1-data
+data:
+  queries: |
+    pg_stat_user_tables:
+      query: |
+        SELECT current_database() AS datname
+          , schemaname
+          , relname
+          , seq_scan
+          , seq_tup_read
+          , COALESCE(idx_scan, 0) AS idx_scan
+          , COALESCE(idx_tup_fetch, 0) AS idx_tup_fetch
+          , n_live_tup AS live_tuples
+        FROM pg_catalog.pg_stat_user_tables
+      target_databases:
+        - tripbot
+      metrics:
+        - datname:
+            usage: "LABEL"
+            description: "Name of the database"
+        - schemaname:
+            usage: "LABEL"
+            description: "Name of the schema"
+        - relname:
+            usage: "LABEL"
+            description: "Name of the table"
+        - seq_scan:
+            usage: "COUNTER"
+            description: "Number of sequential scans started on the table"
+        - seq_tup_read:
+            usage: "COUNTER"
+            description: "Number of live rows read by sequential scans"
+        - idx_scan:
+            usage: "COUNTER"
+            description: "Number of index scans started on the table"
+        - idx_tup_fetch:
+            usage: "COUNTER"
+            description: "Number of live rows fetched by index scans"
+        - live_tuples:
+            usage: "GAUGE"
+            description: "Estimated number of live rows"
+---
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -208,6 +258,12 @@ spec:
     annotations:
       prometheus.io/scrape: "true"
       prometheus.io/port: "9187"
+  monitoring:
+    customQueriesConfigMap:
+      - name: cnpg-default-monitoring
+        key: queries
+      - name: pg-table-stats
+        key: queries
   storage:
     size: 10Gi
     storageClass: local-path
