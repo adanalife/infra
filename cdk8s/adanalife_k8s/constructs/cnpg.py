@@ -9,9 +9,15 @@ one node, so `instances: 1`; the win is PITR.
 
 Apps reach it as `pg-rw`. Its data arrived via CNPG's native logical import
 (`bootstrap.initdb.import`, microservice) from the legacy `postgres`
-StatefulSet, which no cnpg env renders any more. The import spec is inert once
-the cluster exists, but a fresh bootstrap of this spec would fail on it: a
-rebuild needs a recovery bootstrap from the ObjectStore instead.
+StatefulSet, which no cnpg env renders any more. `bootstrap` is read only when
+a cluster is created, so on a live cluster either form is inert.
+
+Where `env.postgres_recovery_bootstrap` is on, the spec instead bootstraps by
+recovering from the cluster's own archive, which is what makes a lost volume
+rebuildable from git: bump `env.postgres_wal_generation`, re-synth, delete what
+is left of the Cluster, and the one Argo creates restores from generation N-1
+and archives to N. Where it is off, the spec still carries the import, and a
+fresh bootstrap fails on its missing source.
 
 Emitted where `env.cnpg` is on (stage-1, prod-1). Objects:
 
@@ -66,6 +72,9 @@ _IMAGE = "ghcr.io/cloudnative-pg/postgresql:18.6-202608240816-standard-bookworm"
 # (rendered by ESO into pg-app-creds); the names are plain config — CNPG's
 # initdb/import spec takes them as literals, so they can't ride in a Secret.
 _DB_NAME = "tripbot"
+# The externalClusters entry a recovery bootstrap reads: this cluster's own
+# S3 archive, one generation back.
+_RECOVERY_SOURCE = "pg-archive"
 _DB_OWNER = "tripbot"
 
 # SSM parameter paths (terraform-owned; see terraform/*/postgres-wal.tf).
@@ -127,6 +136,86 @@ def _meta(name: str, ns: str | None, labels: dict) -> dict:
     if ns:
         meta["namespace"] = ns
     return meta
+
+
+def _server_name(env: EnvConfig, generation: int) -> str:
+    return f"pg-{env.name}-v{generation}"
+
+
+def _bootstrap(env: EnvConfig, generation: int) -> dict:
+    """The Cluster's `bootstrap` + `externalClusters`: where a new cluster's
+    data comes from."""
+    if not env.postgres_recovery_bootstrap:
+        return {
+            "bootstrap": {
+                "initdb": {
+                    "database": _DB_NAME,
+                    "owner": _DB_OWNER,
+                    "secret": {"name": APP_CREDS_SECRET},
+                    # One-shot logical import from the legacy Service.
+                    # microservice type = just this database, dumped and
+                    # restored with its owner's own creds.
+                    "import": {
+                        "type": "microservice",
+                        "databases": [_DB_NAME],
+                        "source": {"externalCluster": "legacy"},
+                    },
+                }
+            },
+            "externalClusters": [
+                {
+                    "name": "legacy",
+                    # Same-namespace lookup, like the backup CronJob's
+                    # --host=postgres.
+                    "connectionParameters": {
+                        "host": "postgres",
+                        "user": _DB_OWNER,
+                        "dbname": _DB_NAME,
+                    },
+                    "password": {
+                        "name": APP_CREDS_SECRET,
+                        "key": "password",
+                    },
+                }
+            ],
+        }
+    return {
+        "bootstrap": {
+            # No recoveryTarget: replay to the end of the archive, which is
+            # the newest state that reached S3. A point-in-time restore adds
+            # a recoveryTarget by hand.
+            "recovery": {
+                "source": _RECOVERY_SOURCE,
+                "database": _DB_NAME,
+                "owner": _DB_OWNER,
+                # Re-applies the app user's password from SSM after the
+                # restore, so apps keep connecting with what they hold.
+                "secret": {"name": APP_CREDS_SECRET},
+            }
+        },
+        "externalClusters": [
+            {
+                "name": _RECOVERY_SOURCE,
+                "plugin": {
+                    "name": _BARMAN_PLUGIN,
+                    # Both declared for the reason the Cluster's own plugin
+                    # entry declares `enabled`: the webhook stamps them, and
+                    # the list is compared whole.
+                    "enabled": True,
+                    "isWALArchiver": False,
+                    "parameters": {
+                        "barmanObjectName": OBJECT_STORE_NAME,
+                        # The generation before the one this cluster
+                        # archives to. At generation 1 there is none, so the
+                        # source is the live archive itself: a rebuild that
+                        # skips the bump restores the data and then cannot
+                        # archive, which the WAL alerts report.
+                        "serverName": _server_name(env, max(generation - 1, 1)),
+                    },
+                },
+            }
+        ],
+    }
 
 
 class CnpgCluster(Construct):
@@ -232,7 +321,8 @@ class CnpgCluster(Construct):
             cdk8s.JsonPatch.add("/data", {"queries": _TABLE_STATS_QUERIES})
         )
 
-        # --- Cluster: single instance, import-bootstrapped from the legacy STS ---
+        # --- Cluster: single instance ---
+        generation = env.postgres_wal_generation
         cluster = cdk8s.ApiObject(
             self,
             "cluster",
@@ -316,43 +406,11 @@ class CnpgCluster(Construct):
                                 # bucket can bump to -v2 instead of
                                 # interleaving WAL histories. (The CRD rejects
                                 # serverName on the ObjectStore side.)
-                                "serverName": f"pg-{env.name}-v1",
+                                "serverName": _server_name(env, generation),
                             },
                         }
                     ],
-                    "bootstrap": {
-                        "initdb": {
-                            "database": _DB_NAME,
-                            "owner": _DB_OWNER,
-                            "secret": {"name": APP_CREDS_SECRET},
-                            # One-shot logical import from the legacy Service
-                            # at first bootstrap; inert once the cluster
-                            # exists, and its source is gone, so a rebuild
-                            # replaces this with a recovery bootstrap. microservice type = just this database,
-                            # dumped and restored with its owner's own creds.
-                            "import": {
-                                "type": "microservice",
-                                "databases": [_DB_NAME],
-                                "source": {"externalCluster": "legacy"},
-                            },
-                        }
-                    },
-                    "externalClusters": [
-                        {
-                            "name": "legacy",
-                            # Same-namespace lookup, like the backup CronJob's
-                            # --host=postgres.
-                            "connectionParameters": {
-                                "host": "postgres",
-                                "user": _DB_OWNER,
-                                "dbname": _DB_NAME,
-                            },
-                            "password": {
-                                "name": APP_CREDS_SECRET,
-                                "key": "password",
-                            },
-                        }
-                    ],
+                    **_bootstrap(env, generation),
                 },
             )
         )

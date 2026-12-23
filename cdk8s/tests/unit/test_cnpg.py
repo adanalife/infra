@@ -112,8 +112,52 @@ def test_cluster_storage_matches_env():
     assert storage["storageClass"] == "local-path"
 
 
-def test_cluster_imports_from_the_legacy_service():
+def test_cluster_recovers_from_its_own_archive():
     spec = _cluster(_synth("stage-1"))["spec"]
+    assert spec["bootstrap"] == {
+        "recovery": {
+            "source": "pg-archive",
+            "database": "tripbot",
+            "owner": "tripbot",
+            "secret": {"name": "pg-app-creds"},
+        }
+    }
+    assert spec["externalClusters"] == [
+        {
+            "name": "pg-archive",
+            "plugin": {
+                "name": "barman-cloud.cloudnative-pg.io",
+                # the webhook stamps both; the list is compared whole
+                "enabled": True,
+                "isWALArchiver": False,
+                "parameters": {
+                    "barmanObjectName": "pg-store",
+                    "serverName": "pg-stage-1-v1",
+                },
+            },
+        }
+    ]
+
+
+def test_a_rebuild_recovers_from_the_previous_generation():
+    import dataclasses
+
+    from adanalife_k8s.constructs import cnpg
+
+    env = dataclasses.replace(load_env("stage-1"), postgres_wal_generation=3)
+    app = K8sTesting.app()
+    chart = Chart(app, "t")
+    cnpg.CnpgCluster(chart, env=env)
+    spec = _cluster(K8sTesting.synth(chart))["spec"]
+    # archives to the new prefix, restores from the one before it: barman
+    # refuses to archive into a prefix another cluster already wrote
+    assert spec["plugins"][0]["parameters"]["serverName"] == "pg-stage-1-v3"
+    source = spec["externalClusters"][0]["plugin"]["parameters"]
+    assert source["serverName"] == "pg-stage-1-v2"
+
+
+def test_cluster_imports_from_the_legacy_service():
+    spec = _cluster(_synth("prod-1"))["spec"]
     initdb = spec["bootstrap"]["initdb"]
     assert initdb["database"] == "tripbot"
     assert initdb["owner"] == "tripbot"
