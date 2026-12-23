@@ -4718,6 +4718,77 @@ resource "grafana_rule_group" "pitr_health" {
   }
 }
 
+# "Postgres is down" under its own name. Without it the first page for a dead
+# database is the WAL rule above firing as NoData half an hour in, titled as an
+# archiving fault.
+#
+# cnpg_collector_up comes from the instance manager, which is the pod's PID 1
+# and outlives the postgres process: it reads 0 when the pod is up and postgres
+# is not, and the series is absent when the pod is gone. Both are down, so
+# no_data_state is Alerting. A scrape that breaks while the database is healthy
+# fires this too, as it does the pitr-health pair; "Monitoring: a scrape target
+# is unreachable" beside it is what tells the two apart.
+resource "grafana_rule_group" "postgres_up" {
+  name             = "postgres-up"
+  folder_uid       = grafana_folder.tripbot.uid
+  interval_seconds = local.alert_eval_interval_seconds
+
+  rule {
+    name = "Postgres: prod is down"
+    // 5m rides out a node reboot (about two minutes to a ready instance) and
+    // an operator-driven restart.
+    for            = "5m"
+    condition      = "C"
+    no_data_state  = "Alerting"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "prod Postgres has not answered its own exporter for 5 minutes"
+      description = "cnpg_collector_up for the CNPG cluster pg in prod-1-data has read 0, or has been absent, for 5 minutes. The video keeps playing (playout reads a directory), but every database-backed chat command fails, miles wait in memory, a restarted tripbot cannot start (its migrate init container fails), and both gateways leave their Service because /ready pings the token store, which takes chat send down with them. Start with `kubectl --context admin@adanalife-minipc -n prod-1-data get cluster pg` and `get pods`: no pg-1 pod, or one stuck Pending or ContainerCreating, usually means the T5 volume dropped off USB (`describe pod pg-1`, then the node); a running pod with postgres down is in `logs pg-1 -c postgres`. If this fired as NoData while `psql` answers, the scrape broke: the rule 'Monitoring: a scrape target is unreachable' names it."
+    }
+    labels = {
+      severity = "critical"
+      service  = "postgres"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 600
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "min(cnpg_collector_up{namespace=\"prod-1-data\"})"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "lt", params = [1] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+}
+
 # Burrito health — the terraform drift-detection loop watching itself. Burrito
 # plans all four remote-state workspaces hourly and is the only thing that
 # reports drift between applies, so a Burrito that has quietly stopped working
