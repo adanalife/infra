@@ -2682,7 +2682,7 @@ resource "grafana_rule_group" "stream_health" {
 
     annotations = {
       summary     = "{{ $labels.service_platform }} has been dark for 15m with its OBS output stopped, but the console mode still says live"
-      link        = "${local.watchdog_panel_link}"
+      link        = local.watchdog_panel_link
       description = "obs_streaming_active=0 and tripbot_channel_live=0 on {{ $labels.service_platform }} for 15m while console_platform_component_up says its OBS is meant to be running. No watchdog covers a stopped output, so nothing will restart it. If the stop was deliberate, park the platform (or switch it to dark) from the console and this clears. Otherwise start the stream again from the console; on youtube, if the gateway refuses the egress start with `403 Stream is inactive`, the broadcast is gone — check YouTube Studio before retrying."
     }
     labels = {
@@ -5928,7 +5928,7 @@ resource "grafana_rule_group" "app_latency" {
 
     annotations = {
       summary     = "tripbot's Postgres p95 is {{ printf \"%.0f\" (index $values \"A\").Value }} ms over the last 5 min (normal is under 10)"
-      link        = "${local.db_latency_panel_link}"
+      link        = local.db_latency_panel_link
       description = "p95 of db_client_operation_duration_seconds across every operation has sat above 100 ms for 10 minutes. Normal prod is 1–8 ms per operation. The usual cause is the minipc NVMe (20–340 ms per write op when it degrades — cnpg and cilium-operator restart in lockstep when it does), then a lock pile-up or a missing index after a migration. Check the DB latency row on dashboard 12 for which operation moved, then the host-storage alerts and `kubectl -n prod-1-data get pods` for a cnpg restart."
     }
     labels = {
@@ -5982,7 +5982,7 @@ resource "grafana_rule_group" "app_latency" {
 
     annotations = {
       summary     = "{{ $labels.command }} ran past 10 s {{ printf \"%.0f\" (index $values \"A\").Value }} times in the last 10 min"
-      link        = "${local.command_latency_panel_link}"
+      link        = local.command_latency_panel_link
       description = "Two or more runs of one command landed in the +Inf bucket of tripbot_command_duration_seconds within ten minutes — past 10 s, which no command is designed to take (!find's model hop is ~5 s, everything else well under 1 s). Prod sees about three lone stragglers a week, which this does not fire on. A cluster means the responder, the database or the gateway's chat send is hanging; the command row on dashboard 12 shows which."
     }
     labels = {
@@ -6036,7 +6036,7 @@ resource "grafana_rule_group" "app_latency" {
 
     annotations = {
       summary     = "tripbot-{{ $labels.service_platform }} is using {{ printf \"%.0f\" (index $values \"A\").Value }}% of its Postgres connections"
-      link        = "${local.db_pool_dashboard_link}"
+      link        = local.db_pool_dashboard_link
       description = "In-use connections have sat at 90% or more of the pool's bound (db_sql_connection_max_open) for 2 minutes. Past the bound a query waits for a free connection instead of opening one, so commands and the chat log slow down together. The usual causes are a burst of chat or arrivals, or slow queries holding connections (check the database-calls-slow rule and the host-storage alerts). A pool with no bound reports max_open 0 and this rule reads no data."
     }
     labels = {
@@ -6090,7 +6090,7 @@ resource "grafana_rule_group" "app_latency" {
 
     annotations = {
       summary     = "tripbot-{{ $labels.service_platform }} queued {{ printf \"%.0f\" (index $values \"A\").Value }} queries behind a full pool in the last 5 min"
-      link        = "${local.db_pool_dashboard_link}"
+      link        = local.db_pool_dashboard_link
       description = "db_sql_connection_wait_total has been climbing for 5 minutes: queries are queuing because every pooled connection is in use. A lone wait during a burst is normal and does not fire this; a sustained one means the pool is too small for the load or something is holding connections. Dashboard 10 shows in-use against the bound and the time spent waiting."
     }
     labels = {
