@@ -224,6 +224,22 @@ data:
     password = string.trim(file.contents("/run/radio/password"))
     control_port = 8001
     stations = ref([])
+    # Each library track's own tags by path, read when a rescan first sees the
+    # file: Liquidsoap resolves a track's metadata only as it loads it to air, and
+    # the queue and the track list name tracks that have not been loaded.
+    # shortcut: a file retagged in place keeps its old tags until the pod restarts;
+    # key on mtime if tags are ever edited under a running station.
+    tags = ref([])
+    def scan_tags(files) =
+      fresh = list.filter(fun (f) -> not list.assoc.mem(f, tags()), files)
+      tags := [
+        ...list.map(
+          fun (f) -> (f, try file.metadata(f) catch _ do [] end),
+          fresh
+        ),
+        ...tags()
+      ]
+    end
     # Measures each track's integrated loudness as it is prepared, off air, into
     # the `lufs_track_gain` that normalize_track_gain applies.
     enable_lufs_track_gain_metadata()
@@ -309,6 +325,7 @@ data:
         tracks = list.filter(fun (f) -> pattern.test(f), playlist.files("/music"))
         put(station_tracks, mount, float(list.length(tracks)))
         if tracks != known() then
+          scan_tags(tracks)
           known := tracks
           shuffle.reload(empty_queue = false, tracks)
         end
@@ -388,6 +405,11 @@ data:
       }
     end
 
+    # A track that has not aired carries the tags its file was scanned with.
+    def scanned(f) =
+      entry(f, list.assoc(default = [], f, tags()))
+    end
+
     def played_track(p) =
       let (m, requested) = p
       entry(requested = requested, m["filename"], m)
@@ -439,7 +461,7 @@ data:
         ),
         ...st.shuffle.remaining_files()
       ]
-      shuffle = list.map(fun (f) -> entry(f, []), upcoming)
+      shuffle = list.map(scanned, upcoming)
       played = list.map(played_track, st.played())
       {
         now = list.case(played, null, fun (t, _) -> t),
@@ -483,7 +505,7 @@ data:
       fun (st, _, res) ->
         res.json(
           list.map(
-            fun (f) -> entry(f, []),
+            scanned,
             list.sort(fun (a, b) -> if a < b then -1 elsif a > b then 1 else 0 end, st.known())
           )
         )
@@ -613,7 +635,7 @@ spec:
   template:
     metadata:
       annotations:
-        adanalife.dev/config-hash: cc5eababd3
+        adanalife.dev/config-hash: d5d8e91263
         prometheus.io/port: "9599"
         prometheus.io/scrape: "true"
       labels:

@@ -147,7 +147,17 @@ def test_every_track_carries_the_full_shape():
     script = _script()
     for key in ("file", "artist", "title", "requested", "rid"):
         assert f"    {key} = " in script
-    assert "entry(f, [])" in script
+
+
+def test_a_track_that_has_not_aired_is_named_by_its_own_tags():
+    # The up-next shuffle and the track list name files Liquidsoap has not
+    # loaded, so they read the tags a rescan cached rather than an empty set.
+    script = _script()
+    assert "entry(f, [])" not in script
+    assert "shuffle = list.map(scanned, upcoming)" in script
+    assert "entry(f, list.assoc(default = [], f, tags()))" in script
+    # A new file's tags are read before the station lists it.
+    assert script.index("scan_tags(tracks)") < script.index("known := tracks")
 
 
 @pytest.mark.parametrize("env_name", ["stage-1", "prod-1"])
