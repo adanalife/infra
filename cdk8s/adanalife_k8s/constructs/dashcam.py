@@ -96,7 +96,10 @@ LOCALIZE_WORKERS = 8
 # Each clip is copied to a `.partial` temp then renamed, so an interrupted run never
 # leaves a truncated file that looks done; a size check skips clips already fully
 # present, so re-running after an interrupt (or to top up new clips) only does the
-# remaining work. Coreutils + GNU find only — no rsync, so the mirrored ubuntu base
+# remaining work. It goes one directory down, because a corpus past the first
+# lives in its own subdir (`s2/`, `s2fast/`) and playout names a clip's corpus by
+# it; nothing is ever removed from the local copy. Coreutils + GNU find only — no
+# rsync, so the mirrored ubuntu base
 # needs nothing installed at runtime. SRC/DST are overridable (and exported so the
 # xargs body sees them) so tests/unit/test_dashcam.py can run this against tmp dirs.
 _LOCALIZE_SCRIPT = """
@@ -104,16 +107,19 @@ set -eu
 export SRC="${SRC:-/nfs}"
 export DST="${DST:-/local}"
 mkdir -p "$DST"
-total=$(find "$SRC" -maxdepth 1 -type f -name '*.MP4' | wc -l)
+total=$(find "$SRC" -maxdepth 2 -type f -name '*.MP4' | wc -l)
 echo "dashcam-localize: $total clip(s) on NFS -> $DST (workers=$WORKERS)"
-find "$SRC" -maxdepth 1 -type f -name '*.MP4' -printf '%f\\n' | xargs -P "$WORKERS" -I{} sh -c '
+find "$SRC" -maxdepth 2 -type f -name '*.MP4' -printf '%P\\n' | xargs -P "$WORKERS" -I{} sh -c '
   f="$1"
   src="$SRC/$f"
   dst="$DST/$f"
   if [ -f "$dst" ] && [ "$(stat -c%s "$src")" = "$(stat -c%s "$dst")" ]; then exit 0; fi
-  cp "$src" "$DST/.$f.partial" && mv "$DST/.$f.partial" "$dst"
+  dir=$(dirname "$dst")
+  tmp="$dir/.$(basename "$f").partial"
+  mkdir -p "$dir"
+  cp "$src" "$tmp" && mv "$tmp" "$dst"
 ' _ {}
-echo "dashcam-localize done: $(find "$DST" -maxdepth 1 -type f -name '*.MP4' | wc -l) clip(s) local"
+echo "dashcam-localize done: $(find "$DST" -maxdepth 2 -type f -name '*.MP4' | wc -l) clip(s) local"
 """.lstrip("\n")  # no leading blank line → cdk8s won't emit a trailing-whitespace row
 
 
