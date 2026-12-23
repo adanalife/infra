@@ -615,7 +615,7 @@ class Radio(Construct):
                                 ),
                                 # One 128k MP3 encode per station.
                                 resources=k8s.ResourceRequirements(
-                                    requests={"cpu": q("100m"), "memory": q("128Mi")},
+                                    requests={"cpu": q("300m"), "memory": q("256Mi")},
                                     limits={"memory": q("512Mi")},
                                 ),
                                 volume_mounts=[
