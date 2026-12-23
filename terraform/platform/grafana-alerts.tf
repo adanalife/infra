@@ -6423,6 +6423,64 @@ resource "grafana_rule_group" "synthetic_health" {
     }
   }
 
+  // The rule above needs every platform dark. One platform off-air while the
+  // other streams is the in-cluster OBS rules' to catch, and they read no data
+  // exactly when the minipc cannot reach Grafana Cloud, so each platform also
+  // pages by itself here on a longer wait.
+  rule {
+    name = "A platform is off-air, seen from outside"
+    for  = "15m"
+    // no_data is OK: a silent check is the stopped-reporting rule's to name.
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "{{ $labels.job }} has not seen the channel live for 15 minutes"
+      description = "No {{ $labels.job }} probe has seen the channel live in the last ten minutes, and that has held for 15 minutes. The check asks the platform itself from a Synthetic Monitoring probe in North Virginia, so it sees what a viewer sees. If 'Every platform is off-air, seen from outside' is firing too, work that one: the house or its uplink is the likelier cause. If only this platform is dark, look at its own chain: `console --env prod doctor`, then that platform's OBS pod and stream key, then the platform's status page. When the platform is parked on purpose, add a Grafana silence."
+    }
+    labels = {
+      severity = "critical"
+      service  = "obs"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 900
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "max by (job) (max_over_time(probe_success{job=~\".+-live\"}[10m]))"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "lt", params = [1] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+
   // A check that quietly stops checking reports green through an outage the
   // same way the paused UptimeRobot monitors did, so silence pages too, but
   // under its own name: on 2026-10-23 SM stopped scheduling guessr-admin while
