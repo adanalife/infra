@@ -64,6 +64,17 @@ def test_probe_selfcheck_passes():
     assert "selftest ok" in r.stdout
 
 
+def test_network_trigger_ships_log_only_and_dials_addresses():
+    # Arming the network reboot is a deliberate flip of its own gate, and the
+    # targets are addresses: a name would put DNS, which fails with the network,
+    # into the probe.
+    env = {e["name"]: e.get("value") for e in _pod(_synth())["containers"][0]["env"]}
+    assert env["NET_DRY_RUN"] == "true"
+    for target in env["NET_TARGETS"].split(","):
+        host, port = target.rsplit(":", 1)
+        assert all(part.isdigit() for part in host.split(".")) and port.isdigit()
+
+
 def test_holds_no_host_mount():
     # The whole point of probing over the Talos API: a pod with a hostPath into
     # /var/mnt would be stranded by the same fault it watches for.

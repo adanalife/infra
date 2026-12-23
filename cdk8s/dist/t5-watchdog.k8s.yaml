@@ -74,6 +74,7 @@ data:
   t5probe.py: |
     import datetime
     import os
+    import socket
     import subprocess
     import sys
     import time
@@ -88,6 +89,10 @@ data:
     TALOSCONFIG = os.environ.get("TALOSCONFIG", "/talos/talosconfig")
     TALOSCTL = os.environ.get("TALOSCTL", "/opt/talos/talosctl")
     DRY_RUN = os.environ.get("DRY_RUN", "true").lower() != "false"
+    NET_TARGETS = [t for t in os.environ.get("NET_TARGETS", "").split(",") if t]
+    NET_CONFIRM = float(os.environ.get("NET_CONFIRM", "900"))
+    NET_TIMEOUT = float(os.environ.get("NET_TIMEOUT", "3"))
+    NET_DRY_RUN = os.environ.get("NET_DRY_RUN", "true").lower() != "false"
     START = time.monotonic()
 
 
@@ -153,11 +158,33 @@ data:
         return fails >= CONFIRM and elapsed >= GRACE and not triggered
 
 
-    def reboot(reason):
+    def reachable(target):
+        # A refused connection is an answer from the far end, so the path works.
+        host, port = target.rsplit(":", 1)
+        try:
+            socket.create_connection((host, int(port)), timeout=NET_TIMEOUT).close()
+        except ConnectionRefusedError:
+            return True
+        except OSError:
+            return False
+        return True
+
+
+    def net_up():
+        return any(reachable(t) for t in NET_TARGETS)
+
+
+    def may_net_reboot(down_for, seen_up, elapsed, triggered):
+        # Armed only once this process has seen the network up: a reboot that did
+        # not bring the network back starts a process that never fires again.
+        return seen_up and down_for >= NET_CONFIRM and elapsed >= GRACE and not triggered
+
+
+    def reboot(reason, dry=DRY_RUN):
         # True only on success — a failure leaves the trigger UNLATCHED so the next
         # poll retries rather than leaving the node wedged.
         cmd = f"{TALOSCTL} --talosconfig {TALOSCONFIG} --nodes {NODE} reboot"
-        if DRY_RUN or not NODE:
+        if dry or not NODE:
             log(f"!! TRIGGER ({reason}) — DRY_RUN, would run: {cmd}")
             return False
         log(f"!! TRIGGER ({reason}) — ARMED, running: {cmd}")
@@ -195,6 +222,21 @@ data:
         for _ in range(CONFIRM * 10):
             fails = step(fails, UNKNOWN)
         assert not may_reboot(fails, GRACE + 1, False), "API timeouts reboot the node"
+        # The network trigger: only after NET_CONFIRM of isolation, only once the
+        # network has been seen up, and under the same grace and latch.
+        assert may_net_reboot(NET_CONFIRM, True, GRACE + 1, False), "net never fires"
+        assert not may_net_reboot(NET_CONFIRM - 1, True, GRACE + 1, False), "net fires early"
+        assert not may_net_reboot(NET_CONFIRM * 9, False, GRACE + 1, False), "net reboot loop"
+        assert not may_net_reboot(NET_CONFIRM, True, GRACE - 1, False), "net fires in grace"
+        assert not may_net_reboot(NET_CONFIRM, True, GRACE + 1, True), "net fires twice"
+        # A refused connect proves the path; a filtered or unrouted one does not.
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        port = srv.getsockname()[1]
+        srv.listen(1)
+        assert reachable(f"127.0.0.1:{port}"), "open port reads unreachable"
+        srv.close()
+        assert reachable(f"127.0.0.1:{port}"), "refused connect reads unreachable"
         # The real single-node shape: no header, `.` first, then the dirents.
         assert entries(".\narc-work\nlocal-path-provisioner\n") == [
             "arc-work",
@@ -219,9 +261,16 @@ data:
             f"unreadable probes of {PATH} (every {POLL}s, no action for the first "
             f"{GRACE:.0f}s of uptime). DRY_RUN={DRY_RUN}"
         )
+        if NET_TARGETS:
+            log(
+                f"network — reboot after {NET_CONFIRM:.0f}s with none of "
+                f"{', '.join(NET_TARGETS)} reachable. NET_DRY_RUN={NET_DRY_RUN}"
+            )
         fails = 0
         unknown = 0
         triggered = False
+        net_seen_up = False
+        net_down_since = None
         while True:
             state, detail = probe()
             fails = step(fails, state)
@@ -236,6 +285,23 @@ data:
                 triggered = reboot(f"{PATH} unreadable x{fails}")
             elif fails >= CONFIRM and elapsed < GRACE:
                 log(f"holding: {elapsed:.0f}s uptime is inside the {GRACE:.0f}s grace")
+            if NET_TARGETS:
+                now = time.monotonic()
+                if net_up():
+                    if net_down_since is not None:
+                        log(f"network back after {now - net_down_since:.0f}s")
+                    net_seen_up, net_down_since = True, None
+                else:
+                    net_down_since = now if net_down_since is None else net_down_since
+                    down_for = now - net_down_since
+                    log(
+                        f"network DOWN {down_for:.0f}s/{NET_CONFIRM:.0f}s"
+                        + ("" if net_seen_up else " [never seen up, not armed]")
+                    )
+                    if may_net_reboot(down_for, net_seen_up, now - START, triggered):
+                        triggered = reboot(
+                            f"no network for {down_for:.0f}s", dry=NET_DRY_RUN
+                        )
             time.sleep(POLL)
 
 
@@ -324,7 +390,7 @@ spec:
   template:
     metadata:
       annotations:
-        adanalife.dev/config-hash: 761284044a
+        adanalife.dev/config-hash: 6c3d83c847
       labels:
         app: t5-watchdog
     spec:
@@ -353,6 +419,14 @@ spec:
               value: /opt/talos/talosctl
             - name: DRY_RUN
               value: "false"
+            - name: NET_TARGETS
+              value: 192.168.40.1:53,1.1.1.1:443,8.8.8.8:443
+            - name: NET_CONFIRM
+              value: "900"
+            - name: NET_TIMEOUT
+              value: "3"
+            - name: NET_DRY_RUN
+              value: "true"
             - name: HOME
               value: /tmp
             - name: POD_NAME

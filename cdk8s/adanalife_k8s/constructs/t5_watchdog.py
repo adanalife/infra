@@ -1,4 +1,5 @@
-"""T5 watchdog — auto-reboots the minipc when /var/mnt/data stops answering.
+"""T5 watchdog — auto-reboots the minipc when /var/mnt/data stops answering,
+and reports (log-only) when the node is cut off from its network.
 
 The Samsung T5 that carries the `u-data` UserVolume (every local-path PV: both
 postgreses, playout's corpus, VictoriaMetrics, the ARC work dir) has dropped off
@@ -45,6 +46,21 @@ permits reboot; no config-write/admin). Sharing it is deliberate: the scope is
 identical. To stand down: flip `DRY_RUN` to "true" (log-only) — the optional
 Secret mount and the manual-sync Argo Application remain as the other two
 gates.
+
+**A second trigger: the node cut off from its network.** On 2026-10-15 the
+minipc could reach neither its LAN nor the internet for 97 minutes, and a reboot
+is what restored it. The same loop therefore also opens a TCP connection to the
+LAN gateway and to two outside addresses each poll (by IP: no DNS in the path).
+A connection that opens *or is refused* proves the path. The network counts as
+down only while every target is unreachable, so an ISP outage (gateway still
+answers) never does. After NET_CONFIRM seconds of that, it reboots through the
+same path, latch and startup grace as the disk trigger.
+
+Its loop guard needs no state: the trigger is armed only once this process has
+seen the network up. A reboot that did not bring the network back (a dead router
+or switch) starts a process that never arms, so one outage costs at most one
+reboot. It has its own gate, `NET_DRY_RUN`, which is "true": it logs the reboot
+it would issue and does nothing.
 
 The script self-checks: `python3 /app/t5probe.py --selftest` asserts the trigger
 boundaries without touching the node, and is what the unit test runs.
@@ -93,6 +109,17 @@ REBOOT_TIMEOUT = "120"  # seconds allowed for a single `talosctl reboot`
 # ARMED — the trigger executes the real `talosctl reboot`. Flip to "true" for
 # log-only mode (it logs the command it WOULD run). See the module docstring.
 DRY_RUN = "false"
+# The network trigger: the LAN gateway, then two unrelated outside addresses.
+# All by IP. Every one must be unreachable for the network to count as down.
+NET_TARGETS = "192.168.40.1:53,1.1.1.1:443,8.8.8.8:443"
+# Seconds of continuous isolation before the reboot. Long enough that a router
+# restart or a cable swap never reboots a healthy node; small next to the 97
+# minutes the 2026-10-15 loss lasted.
+NET_CONFIRM = "900"
+NET_TIMEOUT = "3"  # seconds allowed for each connect
+# Log-only: the network trigger reports the reboot it would issue. Flip to
+# "false" to arm it, independently of DRY_RUN above.
+NET_DRY_RUN = "true"
 # python:3.14-alpine — the probe is pure stdlib, so no pip install is needed.
 IMAGE = "python:3.14-alpine"
 # Shares the UPS monitor's os:operator talosconfig (same node, same role, and
@@ -104,6 +131,7 @@ TALOSCONFIG_SSM_KEY = "/k8s/ups/talosconfig"
 _PROBE = """\
 import datetime
 import os
+import socket
 import subprocess
 import sys
 import time
@@ -118,6 +146,10 @@ REBOOT_TIMEOUT = int(os.environ.get("REBOOT_TIMEOUT", "120"))
 TALOSCONFIG = os.environ.get("TALOSCONFIG", "/talos/talosconfig")
 TALOSCTL = os.environ.get("TALOSCTL", "/opt/talos/talosctl")
 DRY_RUN = os.environ.get("DRY_RUN", "true").lower() != "false"
+NET_TARGETS = [t for t in os.environ.get("NET_TARGETS", "").split(",") if t]
+NET_CONFIRM = float(os.environ.get("NET_CONFIRM", "900"))
+NET_TIMEOUT = float(os.environ.get("NET_TIMEOUT", "3"))
+NET_DRY_RUN = os.environ.get("NET_DRY_RUN", "true").lower() != "false"
 START = time.monotonic()
 
 
@@ -183,11 +215,33 @@ def may_reboot(fails, elapsed, triggered):
     return fails >= CONFIRM and elapsed >= GRACE and not triggered
 
 
-def reboot(reason):
+def reachable(target):
+    # A refused connection is an answer from the far end, so the path works.
+    host, port = target.rsplit(":", 1)
+    try:
+        socket.create_connection((host, int(port)), timeout=NET_TIMEOUT).close()
+    except ConnectionRefusedError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def net_up():
+    return any(reachable(t) for t in NET_TARGETS)
+
+
+def may_net_reboot(down_for, seen_up, elapsed, triggered):
+    # Armed only once this process has seen the network up: a reboot that did
+    # not bring the network back starts a process that never fires again.
+    return seen_up and down_for >= NET_CONFIRM and elapsed >= GRACE and not triggered
+
+
+def reboot(reason, dry=DRY_RUN):
     # True only on success — a failure leaves the trigger UNLATCHED so the next
     # poll retries rather than leaving the node wedged.
     cmd = f"{TALOSCTL} --talosconfig {TALOSCONFIG} --nodes {NODE} reboot"
-    if DRY_RUN or not NODE:
+    if dry or not NODE:
         log(f"!! TRIGGER ({reason}) — DRY_RUN, would run: {cmd}")
         return False
     log(f"!! TRIGGER ({reason}) — ARMED, running: {cmd}")
@@ -225,6 +279,21 @@ def selftest():
     for _ in range(CONFIRM * 10):
         fails = step(fails, UNKNOWN)
     assert not may_reboot(fails, GRACE + 1, False), "API timeouts reboot the node"
+    # The network trigger: only after NET_CONFIRM of isolation, only once the
+    # network has been seen up, and under the same grace and latch.
+    assert may_net_reboot(NET_CONFIRM, True, GRACE + 1, False), "net never fires"
+    assert not may_net_reboot(NET_CONFIRM - 1, True, GRACE + 1, False), "net fires early"
+    assert not may_net_reboot(NET_CONFIRM * 9, False, GRACE + 1, False), "net reboot loop"
+    assert not may_net_reboot(NET_CONFIRM, True, GRACE - 1, False), "net fires in grace"
+    assert not may_net_reboot(NET_CONFIRM, True, GRACE + 1, True), "net fires twice"
+    # A refused connect proves the path; a filtered or unrouted one does not.
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    port = srv.getsockname()[1]
+    srv.listen(1)
+    assert reachable(f"127.0.0.1:{port}"), "open port reads unreachable"
+    srv.close()
+    assert reachable(f"127.0.0.1:{port}"), "refused connect reads unreachable"
     # The real single-node shape: no header, `.` first, then the dirents.
     assert entries(".\\narc-work\\nlocal-path-provisioner\\n") == [
         "arc-work",
@@ -249,9 +318,16 @@ def main():
         f"unreadable probes of {PATH} (every {POLL}s, no action for the first "
         f"{GRACE:.0f}s of uptime). DRY_RUN={DRY_RUN}"
     )
+    if NET_TARGETS:
+        log(
+            f"network — reboot after {NET_CONFIRM:.0f}s with none of "
+            f"{', '.join(NET_TARGETS)} reachable. NET_DRY_RUN={NET_DRY_RUN}"
+        )
     fails = 0
     unknown = 0
     triggered = False
+    net_seen_up = False
+    net_down_since = None
     while True:
         state, detail = probe()
         fails = step(fails, state)
@@ -266,6 +342,23 @@ def main():
             triggered = reboot(f"{PATH} unreadable x{fails}")
         elif fails >= CONFIRM and elapsed < GRACE:
             log(f"holding: {elapsed:.0f}s uptime is inside the {GRACE:.0f}s grace")
+        if NET_TARGETS:
+            now = time.monotonic()
+            if net_up():
+                if net_down_since is not None:
+                    log(f"network back after {now - net_down_since:.0f}s")
+                net_seen_up, net_down_since = True, None
+            else:
+                net_down_since = now if net_down_since is None else net_down_since
+                down_for = now - net_down_since
+                log(
+                    f"network DOWN {down_for:.0f}s/{NET_CONFIRM:.0f}s"
+                    + ("" if net_seen_up else " [never seen up, not armed]")
+                )
+                if may_net_reboot(down_for, net_seen_up, now - START, triggered):
+                    triggered = reboot(
+                        f"no network for {down_for:.0f}s", dry=NET_DRY_RUN
+                    )
         time.sleep(POLL)
 
 
@@ -314,8 +407,9 @@ class T5Watchdog(Construct):
         )
 
         # Shared security floor for both containers: non-root, no privilege, no
-        # writable rootfs, all caps dropped. The pod can do exactly two things —
-        # list one directory over the Talos API, and (when armed) reboot.
+        # writable rootfs, all caps dropped. The pod can do exactly three things
+        # — list one directory over the Talos API, open TCP connections to the
+        # network targets, and (when armed) reboot.
         secctx = k8s.SecurityContext(
             allow_privilege_escalation=False,
             run_as_non_root=True,
@@ -356,6 +450,11 @@ class T5Watchdog(Construct):
                 k8s.EnvVar(name="TALOSCTL", value=TALOSCTL_PATH),
                 # The single arming gate in the pod spec. "true" = log-only.
                 k8s.EnvVar(name="DRY_RUN", value=DRY_RUN),
+                k8s.EnvVar(name="NET_TARGETS", value=NET_TARGETS),
+                k8s.EnvVar(name="NET_CONFIRM", value=NET_CONFIRM),
+                k8s.EnvVar(name="NET_TIMEOUT", value=NET_TIMEOUT),
+                # The network trigger's own gate. "true" = log-only.
+                k8s.EnvVar(name="NET_DRY_RUN", value=NET_DRY_RUN),
                 k8s.EnvVar(name="HOME", value="/tmp"),
                 POD_NAME_ENV,
             ],

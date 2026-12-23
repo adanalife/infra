@@ -125,6 +125,8 @@ locals {
   # command" panels, for the app-latency rules.
   db_latency_panel_link      = "[db latency](${local.grafana_url}/d/app-latency/?viewPanel=16)"
   command_latency_panel_link = "[command latency](${local.grafana_url}/d/app-latency/?viewPanel=6)"
+  # Dashboard 10, for the two connection-pool rules.
+  db_pool_dashboard_link = "[postgres pool](${local.grafana_url}/d/postgres-pool/)"
 
   // The output frame-rate panel on the stream-health board, beside the
   // stream-state and encoder panels the encoder-wedged rule reads alongside.
@@ -5584,11 +5586,11 @@ resource "grafana_rule_group" "ci_health" {
   // order of magnitude, while keeping the blind window well inside the ~9h this
   // rule exists to shorten.
   //
-  // Ungrouped on purpose, unlike the queue rule's `by (job)`: absent() cannot be
-  // grouped, so this fires when the listener series is gone entirely. One scale
-  // set emits it today (job="arc-amd64"). A second one would need its own rule
-  // to avoid being masked — the same constraint the per-platform stream canaries
-  // carry, and the reason those are generated one per platform.
+  // One absent() per scale set, joined with `or`: absent() cannot be grouped,
+  // and a bare absent(gha_assigned_jobs) stays false while either listener
+  // still reports, so one dying would be masked by the other. An equality
+  // matcher carries its label onto the result, which is how the summary names
+  // the scale set. A new scale set in k8s/arc/runners/ needs its term here.
   //
   // One shape neither rule can see: a GitHub-side dispatch failure, where runs
   // sit queued with zero jobs created. Our side reads honestly — assigned is 0,
@@ -5603,7 +5605,7 @@ resource "grafana_rule_group" "ci_health" {
     exec_err_state = "Alerting"
 
     annotations = {
-      summary     = "No gha_assigned_jobs from the ARC listener for 10m — the CI queue rule is blind"
+      summary     = "No gha_assigned_jobs from the {{ $labels.job }} listener for 10m — the CI queue rule is blind for that pool"
       description = "gha_assigned_jobs has been absent for 10m, so nothing can tell a stuck CI queue from an idle one and the *CI queued with nothing running* rule cannot fire. This is a lost-visibility page, not a stuck-queue page. Check the listener is up and scraped — `kubectl --context admin@adanalife-minipc -n arc-runners get pods -l app.kubernetes.io/component=runner-scale-set-listener` and its logs; then the metrics path, since the series reaches Grafana Cloud through the k8s-monitoring scrape and an allowlist that has dropped series before. A listener that is merely refusing work still reports, so an absent series means the exporter or the scrape is gone rather than CI being idle."
       link        = local.ci_runners_panel_link
     }
@@ -5621,7 +5623,7 @@ resource "grafana_rule_group" "ci_health" {
       datasource_uid = data.grafana_data_source.prometheus.uid
       model = jsonencode({
         refId         = "A"
-        expr          = "absent(gha_assigned_jobs)"
+        expr          = "absent(gha_assigned_jobs{job=\"arc-amd64\"}) or absent(gha_assigned_jobs{job=\"arc-release\"})"
         instant       = true
         intervalMs    = 60000
         maxDataPoints = 43200
@@ -6088,6 +6090,114 @@ resource "grafana_rule_group" "app_latency" {
         conditions = [{
           type      = "query"
           evaluator = { type = "gt", params = [1.5] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+
+  rule {
+    name           = "Tripbot: Postgres pool nearly full"
+    for            = "2m"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "tripbot-{{ $labels.service_platform }} is using {{ printf \"%.0f\" (index $values \"A\").Value }}% of its Postgres connections"
+      link        = "${local.db_pool_dashboard_link}"
+      description = "In-use connections have sat at 90% or more of the pool's bound (db_sql_connection_max_open) for 2 minutes. Past the bound a query waits for a free connection instead of opening one, so commands and the chat log slow down together. The usual causes are a burst of chat or arrivals, or slow queries holding connections (check the database-calls-slow rule and the host-storage alerts). A pool with no bound reports max_open 0 and this rule reads no data."
+    }
+    labels = {
+      severity = "warning"
+      service  = "tripbot"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 300
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "100 * sum by (service_platform) (db_sql_connection_open{service_name=\"tripbot\", deployment_environment=\"prod-1\", status=\"inuse\"}) / (max by (service_platform) (db_sql_connection_max_open{service_name=\"tripbot\", deployment_environment=\"prod-1\"}) > 0)"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [89.9] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+
+  rule {
+    name           = "Tripbot: queries waiting for a Postgres connection"
+    for            = "5m"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "tripbot-{{ $labels.service_platform }} queued {{ printf \"%.0f\" (index $values \"A\").Value }} queries behind a full pool in the last 5 min"
+      link        = "${local.db_pool_dashboard_link}"
+      description = "db_sql_connection_wait_total has been climbing for 5 minutes: queries are queuing because every pooled connection is in use. A lone wait during a burst is normal and does not fire this; a sustained one means the pool is too small for the load or something is holding connections. Dashboard 10 shows in-use against the bound and the time spent waiting."
+    }
+    labels = {
+      severity = "warning"
+      service  = "tripbot"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 300
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "sum by (service_platform) (increase(db_sql_connection_wait_total{service_name=\"tripbot\", deployment_environment=\"prod-1\"}[5m]))"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [0] }
           operator  = { type = "and" }
           query     = { params = ["A"] }
           reducer   = { type = "last", params = [] }
