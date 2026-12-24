@@ -179,6 +179,9 @@ jobs:
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: platform-gateway
+          # One file is read with it. Unset, the token carries every
+          # permission the app's installation has.
+          permission-contents: read
 
       - name: Assert platforms.json matches platform-gateway/main
         id: platforms
