@@ -61,19 +61,31 @@ jobs:
           ENABLE_GITHUB_PULL_REQUEST_SUMMARY_COMMENT: false
 
   # Scheduled runs only: a PR or push red already shows on the PR or commit.
+  #
+  # A private caller alerts from arc-amd64: when an Actions budget stops GitHub
+  # starting a hosted job, that job reports `failure` with no steps, and an
+  # alert on the hosted pool is refused the same way. A public caller stays
+  # hosted — its minutes are free, and the org's runner group excludes public
+  # repos.
   alert:
     needs: [super-linter]
     if: failure() && github.event_name == 'schedule'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && 'arc-amd64' || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
       DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_ALERTS }}
     steps:
+      # curl rather than Ilshidur/action-discord: that is a Docker container
+      # action, and the arc-amd64 pool has no Docker daemon. Both pools carry
+      # curl and jq.
       - name: Alert Discord on failure
         if: env.DISCORD_WEBHOOK != ''
         continue-on-error: true
-        uses: Ilshidur/action-discord@0.4.0
         env:
+          REPO: ${{ github.repository }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        with:
-          args: 'Weekly super-linter sweep failed for [{{ EVENT_PAYLOAD.repository.full_name }}]({{ EVENT_PAYLOAD.repository.html_url }}): [run log]({{ RUN_URL }})'
+        run: |
+          set -euo pipefail
+          jq -n --arg c "Weekly super-linter sweep failed for [${REPO}](${REPO_URL}): [run log](${RUN_URL})" '{content: $c}' \
+            | curl -fsS -X POST -H 'Content-Type: application/json' --data @- "$DISCORD_WEBHOOK"
