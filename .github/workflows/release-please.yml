@@ -115,7 +115,16 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             "https://api.github.com/repos/${GITHUB_REPOSITORY}/branches/${BRANCH}")
           echo "Release branch lookup: HTTP $code"
-          echo "exists=$([ "$code" = 200 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          # Only a 404 means there is no release PR. Reading a 502 or a
+          # rate-limit 403 as "none" would skip staging on a green run.
+          case "$code" in
+            200) echo "exists=true" >> "$GITHUB_OUTPUT" ;;
+            404) echo "exists=false" >> "$GITHUB_OUTPUT" ;;
+            *)
+              echo "::error::release branch lookup answered HTTP $code; re-run this job"
+              exit 1
+              ;;
+          esac
 
       # Pushed with the app token so the push fires the PR's pull_request
       # events and its gates re-run against the final release state.
