@@ -508,9 +508,13 @@ def station(mount, pattern) =
   # the stream onto its fallback bed.
   quiet_gaps_cut = blank.eat(max_blank = 5., threshold = -50., aired)
   # Every track lands at the same loudness (settings.lufs.track_gain_target,
-  # -16 LUFS), so albums mastered years apart sit level; the limiter catches
-  # the peaks a quiet track's gain-up pushes toward clipping.
-  on_air = limit(normalize_track_gain(quiet_gaps_cut))
+  # -16 LUFS), so albums mastered years apart sit level.
+  leveled = normalize_track_gain(quiet_gaps_cut)
+  # Tracks overlap, one fading out over 3s as the next fades in, in place of a
+  # hard cut. It sits after the gain so each side of the overlap carries its own
+  # track's level, and before the limiter, which catches the summed peaks as
+  # well as the ones a quiet track's gain-up pushes toward clipping.
+  on_air = limit(crossfade(leveled))
   thread.run(
     every = 15.,
     fun () -> put(station_ready, mount, if on_air.is_ready() then 1. else 0. end)

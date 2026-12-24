@@ -85,6 +85,13 @@ def test_an_empty_station_drops_its_mount_instead_of_airing_silence():
     assert script.count("fallible = true") == len(STATIONS)
 
 
+def test_tracks_crossfade_between_the_gain_and_the_limiter():
+    # Faded before the gain, the overlap would carry one track's level for
+    # both; faded after the limiter, the summed overlap could clip.
+    assert "leveled = normalize_track_gain(" in _script()
+    assert "on_air = limit(crossfade(leveled))" in _script()
+
+
 @pytest.mark.parametrize("env_name", ["stage-1", "prod-1"])
 def test_every_container_runs_as_a_numeric_uid(env_name):
     # Both images declare a named USER, which runAsNonRoot can't verify: the
