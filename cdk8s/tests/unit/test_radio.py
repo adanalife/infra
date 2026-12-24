@@ -89,7 +89,13 @@ def test_tracks_crossfade_between_the_gain_and_the_limiter():
     # Faded before the gain, the overlap would carry one track's level for
     # both; faded after the limiter, the summed overlap could clip.
     assert "leveled = normalize_track_gain(" in _script()
-    assert "on_air = limit(crossfade(leveled))" in _script()
+    assert "limit(crossfade(leveled))" in _script()
+
+
+def test_nothing_polls_a_station_source_for_readiness():
+    # `is_ready` advances the source, so a call from a background thread races
+    # the crossfade and exits Liquidsoap with Source.Unavailable.
+    assert ".is_ready()" not in _script()
 
 
 @pytest.mark.parametrize("env_name", ["stage-1", "prod-1"])
