@@ -371,7 +371,7 @@ settings.prometheus.server := true
 settings.prometheus.server.port := {METRICS_PORT}
 station_ready = prometheus.gauge(
   namespace = "liquidsoap", labels = ["station"],
-  help = "1 while the station has something to air, so its mount is up",
+  help = "1 while the station's mount is up on Icecast",
   "station_ready"
 )
 station_tracks = prometheus.gauge(
@@ -428,7 +428,14 @@ def poll_listeners() =
       mounts(body)
     )
     list.iter(
-      fun (st) -> put(station_listeners, fst(st), float(list.assoc(default = 0, fst(st), counts))),
+      fun (st) ->
+        begin
+          mount = fst(st)
+          put(station_listeners, mount, float(list.assoc(default = 0, mount, counts)))
+          # Never ask the station's source instead: `is_ready` advances it, and
+          # off its own thread that races the crossfade and kills Liquidsoap.
+          put(station_ready, mount, if list.assoc.mem(mount, counts) then 1. else 0. end)
+        end,
       stations()
     )
   catch err do
@@ -514,12 +521,7 @@ def station(mount, pattern) =
   # hard cut. It sits after the gain so each side of the overlap carries its own
   # track's level, and before the limiter, which catches the summed peaks as
   # well as the ones a quiet track's gain-up pushes toward clipping.
-  on_air = limit(crossfade(leveled))
-  thread.run(
-    every = 15.,
-    fun () -> put(station_ready, mount, if on_air.is_ready() then 1. else 0. end)
-  )
-  on_air
+  limit(crossfade(leveled))
 end
 {_CONTROL}
 {outputs}
