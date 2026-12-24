@@ -67,3 +67,19 @@ def test_localize_script_mirrors_resumes_and_is_idempotent(tmp_path):
     before = copied.stat().st_mtime_ns
     _run(src, dst)
     assert copied.stat().st_mtime_ns == before
+
+
+def test_localize_script_copies_a_corpus_subdir_and_nothing_deeper(tmp_path):
+    src, dst = tmp_path / "nfs", tmp_path / "local"
+    (src / "s2" / "pieces").mkdir(parents=True)
+    dst.mkdir()
+    (src / "2018_0101_000000_001.MP4").write_text("first corpus")
+    (src / "s2" / "20260219184708_000002_s0000.MP4").write_text("second corpus")
+    (src / "s2" / "pieces" / "raw.MP4").write_text("not a clip playout airs")
+
+    out = _run(src, dst).stdout
+    assert "2 clip(s) on NFS" in out and "2 clip(s) local" in out
+    assert sorted(str(p.relative_to(dst)) for p in dst.rglob("*") if p.is_file()) == [
+        "2018_0101_000000_001.MP4",
+        "s2/20260219184708_000002_s0000.MP4",
+    ]
