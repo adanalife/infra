@@ -1,8 +1,8 @@
-# The release-please pool, layered over values.yml: the same runner pod, cache
-# mounts and per-pod workspace, registered as its own scale set so a
-# release-please job never queues behind CI on arc-amd64's two slots. Every
-# push to main runs one, and its release PR (and the changelog on it) is what
-# Dana is usually waiting on.
+# The release pool, layered over values.yml: the same runner pod, cache mounts
+# and per-pod workspace, registered as its own scale set so a release-please
+# job, or release-image.yml's Discord notify/alert, never queues behind CI on
+# arc-amd64's two slots. Every push to main runs release-please, and its
+# release PR (and the changelog on it) is what Dana is usually waiting on.
 #
 # One runner is enough: release-please is serial per repo (its reusable
 # workflow holds a `release-please` concurrency group) and finishes in about a

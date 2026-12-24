@@ -127,9 +127,9 @@ jobs:
 
   notify:
     needs: [build]
-    # A private caller announces from arc-amd64 for the reason `alert` below
+    # A private caller announces from arc-release for the reason `alert` below
     # gives; a public caller stays hosted.
-    runs-on: ${{ github.event.repository.private && 'arc-amd64' || 'ubuntu-latest' }}
+    runs-on: ${{ github.event.repository.private && 'arc-release' || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
       DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
@@ -160,20 +160,21 @@ jobs:
   # including when a later one was skipped as a result; `notify` cannot trip
   # it, since continue-on-error keeps a dead webhook out of that job's status.
   #
-  # A private caller alerts from arc-amd64: when an Actions budget stops GitHub
-  # starting the hosted jobs above, they report `failure` with no steps, and an
-  # alert on the hosted pool is refused the same way. A public caller stays
-  # hosted — its minutes are free, and the org's runner group excludes public
-  # repos.
+  # A private caller alerts from arc-release, the light-job pool, so a finished
+  # release never queues behind CI on arc-amd64. Not hosted: when an Actions
+  # budget stops GitHub starting the hosted jobs above, they report `failure`
+  # with no steps, and an alert on the hosted pool is refused the same way. A
+  # public caller stays hosted — its minutes are free, and the org's runner
+  # group excludes public repos.
   alert:
     needs: [build, notify]
     if: failure()
-    runs-on: ${{ github.event.repository.private && 'arc-amd64' || 'ubuntu-latest' }}
+    runs-on: ${{ github.event.repository.private && 'arc-release' || 'ubuntu-latest' }}
     timeout-minutes: 5
     env:
       DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK_ALERTS }}
     steps:
-      # curl rather than a Docker container action: the arc-amd64 pool has no
+      # curl rather than a Docker container action: the arc-release pool has no
       # Docker daemon. Both pools carry curl and jq.
       - name: Alert Discord on failure
         if: env.DISCORD_WEBHOOK != ''
