@@ -27,7 +27,7 @@ on:
         type: string
         default: .
       build-args:
-        description: Extra Docker build args, one `KEY=value` per line. `VERSION` (the bare X.Y.Z) is always passed.
+        description: Extra Docker build args, one `KEY=value` per line. `VERSION` (the bare X.Y.Z) and `SHA` (the tag's commit) are always passed.
         type: string
         default: ""
       target:
@@ -76,6 +76,12 @@ jobs:
           ref: ${{ steps.tag.outputs.tag }}
           persist-credentials: false
 
+      # The commit the image is built from. `github.sha` is the ref the run was
+      # dispatched on, which for a re-build by `tag` input is not the tag's.
+      - name: Resolve the tag's commit
+        id: commit
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
@@ -113,6 +119,7 @@ jobs:
           build-args: |
             VERSION=${{ steps.tag.outputs.version }}
             ${{ inputs.build-args }}
+            SHA=${{ steps.commit.outputs.sha }}
           # Layer cache in the image's own GHCR repo — the runner starts with an
           # empty daemon every job, so the cache has to live off-box.
           cache-from: type=registry,ref=ghcr.io/adanalife/${{ inputs.image }}:buildcache
