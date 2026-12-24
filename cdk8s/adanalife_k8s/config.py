@@ -46,6 +46,15 @@ class EnvConfig:
     # Run the database as the CNPG `pg` cluster (PITR via barman-cloud → S3)
     # instead of the postgres StatefulSet, which dev/local keep.
     cnpg: bool = False
+    # Bootstrap the `pg` cluster by recovering from its own S3 archive, so a
+    # lost volume is rebuilt from the committed spec. Off = the one-shot import
+    # the cluster was first created with, whose source no longer exists.
+    postgres_recovery_bootstrap: bool = False
+    # Which archive the `pg` cluster writes: `pg-<env>-v<N>`. A rebuild bumps
+    # it by one, and the new cluster recovers from N-1 while archiving to N —
+    # barman refuses to archive into a prefix that already holds another
+    # cluster's WAL.
+    postgres_wal_generation: int = 1
     # "" → postgres co-locates in the app namespace (default, byte-identical
     # render). Set to an isolated namespace (e.g. "stage-1-data") to move the DB
     # StatefulSet + its ESO SecretStore out of the app namespace, so deleting the
@@ -172,6 +181,7 @@ ENVS: dict[str, EnvConfig] = {
         postgres_size="10Gi",
         postgres_storage_class="local-path",
         cnpg=True,
+        postgres_recovery_bootstrap=True,
         external_dns_role_arn=_STAGE_ROLE,
         nfs_pv_name="vlc-dashcam-nfs-stage",
         music_pv_name="obs-music-nfs-stage",
