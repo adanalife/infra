@@ -14,7 +14,7 @@ terraform {
     # c.p. registry.terraform.io/providers/grafana/grafana/latest/docs
     grafana = {
       source  = "grafana/grafana"
-      version = "~> 4.35"
+      version = "~> 5.2"
     }
   }
 
