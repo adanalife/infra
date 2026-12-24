@@ -13,10 +13,14 @@ permissions:
 jobs:
   # The local copy, so a change to the shared job is exercised by the PR that
   # makes it. The repo root's mise pins are the k3d dev toolchain, which the
-  # hooks don't need; terraform is for the terraform_fmt hook.
+  # hooks don't need; terraform is for the terraform_fmt hook and tflint for
+  # the terraform_tflint hook.
   pre-commit:
     uses: ./.github/workflows/hooks.yml
     with:
       runs-on: ubuntu-latest
       mise: false
       terraform: true
+      setup: |
+        curl -fsSL -o /tmp/tflint.zip https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_amd64.zip
+        sudo unzip -o /tmp/tflint.zip -d /usr/local/bin

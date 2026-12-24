@@ -83,12 +83,10 @@ repos:
     hooks:
       - id: terraform_fmt
         exclude: terraform/bootstrap
-      #TODO: re-enable terraform_validate (produces spurious diffs in the GitHub workflow)
-      # - id: terraform_validate
-      #   exclude: terraform/bootstrap
-      #TODO: re-enable terraform_tflint (needs a batch of small code fixes first)
-      # - id: terraform_tflint
-      #   exclude: terraform/bootstrap
+      # No terraform_validate hook: it needs an initialized backend in every
+      # root, and terraform.yml's validate job checks each PR.
+      - id: terraform_tflint
+        exclude: terraform/bootstrap
       # never tried these before
       # - id: terraform_trivy
       # - id: infracost_breakdown
