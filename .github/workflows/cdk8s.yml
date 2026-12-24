@@ -59,6 +59,10 @@ jobs:
         with:
           client-id: ${{ vars.AUTOMATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.AUTOMATION_APP_PRIVATE_KEY }}
+          # Without this the token carries the app installation's whole
+          # permission set, and checkout persists it beside PR-branch code that
+          # the synth then runs. Pushing cdk8s/dist/ is the one write it makes.
+          permission-contents: write
 
       # A re-synth run checks out the branch tip (not the merge ref) so its
       # commit can be pushed straight back to the branch.
