@@ -731,7 +731,9 @@ collectors:
   # OOM kill and a rollout, not the node itself.
   alloy-receiver:
     presets: [deployment]
-    replicas: 2
+    # Under `controller`: the chart ignores a bare `replicas` here.
+    controller:
+      replicas: 2
 
 # `collectorCommon.alloy` passes through to the underlying grafana/alloy
 # subchart, which uses two distinct securityContext keys (the doubled
