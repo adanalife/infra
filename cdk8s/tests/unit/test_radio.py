@@ -173,6 +173,16 @@ def test_a_track_that_has_not_aired_is_named_by_its_own_tags():
     assert script.index("scan_tags(tracks)") < script.index("known := tracks")
 
 
+def test_the_tag_scan_does_not_measure_loudness():
+    # Measuring decodes the whole track, so a scan that did it would hold every
+    # mount down until the full library had been decoded.
+    script = _script()
+    assert script.count("file.metadata(") == 1
+    assert 'file.metadata(exclude = ["lufs_track_gain"], f)' in script
+    # Tracks still get measured as they load to air.
+    assert "enable_lufs_track_gain_metadata()" in script
+
+
 @pytest.mark.parametrize("env_name", ["stage-1", "prod-1"])
 def test_the_service_exposes_the_control_port_inside_the_cluster(env_name):
     objs = _synth(env_name)

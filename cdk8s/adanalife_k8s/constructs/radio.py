@@ -352,12 +352,15 @@ stations = ref([])
 # the queue and the track list name tracks that have not been loaded.
 # shortcut: a file retagged in place keeps its old tags until the pod restarts;
 # key on mtime if tags are ever edited under a running station.
+# The loudness resolver stays out of the scan: it decodes the whole track, and a
+# station has no mount until its scan is done.
 tags = ref([])
 def scan_tags(files) =
   fresh = list.filter(fun (f) -> not list.assoc.mem(f, tags()), files)
   tags := [
     ...list.map(
-      fun (f) -> (f, try file.metadata(f) catch _ do [] end),
+      fun (f) ->
+        (f, try file.metadata(exclude = ["lufs_track_gain"], f) catch _ do [] end),
       fresh
     ),
     ...tags()
