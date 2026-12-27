@@ -75,7 +75,12 @@ machine:
     image: factory.talos.dev/installer/37f99a4495388d34eab07d35d471c43775003c559e9e3434a5448d3f6d81d20e:v1.14.0
   network:
     interfaces:
-      - interface: enp88s0
+      # Selected by MAC, not by name: the predictable name encodes the PCI bus
+      # number (enp88s0, enp89s0, ...), which shifts whenever a card or an M.2
+      # drive is added in front of the NIC. This is the 2.5GbE RJ45 port the
+      # router's DHCP reservation targets.
+      - deviceSelector:
+          hardwareAddr: "58:47:ca:7d:7b:b0"
         dhcp: true
     # KubeSpan — WireGuard full-mesh between nodes, auto-keyed per node on first
     # boot. Dormant on this single-node cluster, but enabling it now means the
@@ -233,6 +238,29 @@ filesystem:
 # one does not.
 trim:
   enabled: false
+---
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+# Internal NVMe data volume on the Samsung 9100 PRO 2TB (M.2 slot 2), mounted at
+# /var/mnt/nvme-data. Like `data` above it is a separate physical disk that
+# Talos never wipes on an apply-config/upgrade, without the USB link in the
+# path. Nothing is provisioned onto it by this document alone: the
+# local-path-provisioner nodePathMap decides where PVs land.
+#
+# Provisioning FORMATS the selected disk. The selector matches by transport and
+# size: the boot drive is a ~1TB NVMe and the T5 is USB, so the 2TB NVMe is the
+# only disk that satisfies it, and `!system_disk` refuses the boot drive
+# whatever its size.
+#
+# No trim override: this disk takes the global FilesystemTrimConfig below.
+name: nvme-data
+provisioning:
+  diskSelector:
+    match: disk.transport == 'nvme' && disk.size > 1500u * GB && !system_disk
+  minSize: 100GB
+  grow: true
+filesystem:
+  type: xfs
 ---
 apiVersion: v1alpha1
 kind: SecurityProfileConfig
