@@ -85,3 +85,11 @@ def test_go_collects_before_the_memory_limit(env_name):
     (soft,) = [e["value"] for e in relay["env"] if e["name"] == "GOMEMLIMIT"]
     hard = relay["resources"]["limits"]["memory"]
     assert int(soft.removesuffix("MiB")) <= 0.8 * int(hard.removesuffix("Mi"))
+
+
+def test_unused_protocols_are_off():
+    # MediaMTX turns each of these on unless told otherwise.
+    (cm,) = [o for o in _synth("prod-1") if o["kind"] == "ConfigMap"]
+    config = cm["data"]["mediamtx.yml"].splitlines()
+    for protocol in ("rtmp", "webrtc", "srt", "moq"):
+        assert f"{protocol}: no" in config

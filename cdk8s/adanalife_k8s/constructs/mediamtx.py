@@ -89,6 +89,7 @@ rtmp: no
 {hls_block}
 webrtc: no
 srt: no
+moq: no
 metrics: yes
 metricsAddress: :{METRICS_PORT}
 # MediaMTX's built-in default auth grants `metrics` only to localhost,
