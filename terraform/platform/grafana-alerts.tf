@@ -4508,14 +4508,18 @@ resource "grafana_rule_group" "batch_health" {
     // credential and stays in the repo's Actions secrets, while smoke.sh always
     // guesses exactly 40, -100, a point no hand lands on.
     //
-    // Alerting on no data because the query COALESCEs "never played" to 9999:
-    // a missing row means the datasource stopped answering.
+    // Bounded to the last few game dates so it seeks plays_by_date_points: this
+    // runs every minute, D1's free tier allows 5M rows read a day across the
+    // account, and past that the game itself stops answering.
+    //
+    // Alerting on no data because the query COALESCEs "none in that window" to
+    // 9999: a missing row means the datasource stopped answering.
     no_data_state  = "Alerting"
     exec_err_state = "Error"
 
     annotations = {
       summary     = "guessr prod has not passed its daily smoke game yesterday or today"
-      description = "The prod-smoke workflow in the guessr repo plays today's game on guessr.dana.lol once a day and records it only when every check before it passed. Neither yesterday's nor today's game (UTC) is on record, so either the last run failed — the live game may not be playable — or the workflow did not run. Read the latest run with `gh run list --repo adanalife/guessr --workflow prod-smoke.yml --limit 3`, then `gh run view <id> --log-failed`; its log names the assertion that failed. To reproduce the read-only half from a laptop: `task smoke -- https://guessr.dana.lol` in the guessr repo. Re-run with `gh workflow run prod-smoke.yml --repo adanalife/guessr` once fixed. A value of 9999 days means no smoke game has ever been recorded."
+      description = "The prod-smoke workflow in the guessr repo plays today's game on guessr.dana.lol once a day and records it only when every check before it passed. Neither yesterday's nor today's game (UTC) is on record, so either the last run failed — the live game may not be playable — or the workflow did not run. Read the latest run with `gh run list --repo adanalife/guessr --workflow prod-smoke.yml --limit 3`, then `gh run view <id> --log-failed`; its log names the assertion that failed. To reproduce the read-only half from a laptop: `task smoke -- https://guessr.dana.lol` in the guessr repo. Re-run with `gh workflow run prod-smoke.yml --repo adanalife/guessr` once fixed. A value of 9999 days means no smoke game is on record for the last 3 days' games."
     }
     labels = {
       severity = "warning"
@@ -4541,7 +4545,7 @@ resource "grafana_rule_group" "batch_health" {
           method            = "POST"
           body_type         = "raw"
           body_content_type = "application/json"
-          data              = jsonencode({ sql = "SELECT COALESCE(CAST(julianday(date('now')) - julianday(date(MAX(played_at))) AS INTEGER), 9999) AS days FROM plays WHERE guess_lat = 40 AND guess_lng = -100" })
+          data              = jsonencode({ sql = "SELECT COALESCE(CAST(julianday(date('now')) - julianday(date(MAX(played_at))) AS INTEGER), 9999) AS days FROM plays WHERE date >= date('now', '-3 days') AND guess_lat = 40 AND guess_lng = -100" })
         }
         root_selector = "result.0.results"
         columns       = [{ selector = "days", text = "days", type = "number" }]
