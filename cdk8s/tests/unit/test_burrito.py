@@ -48,7 +48,7 @@ def _values():
         return yaml.safe_load(f)
 
 
-# The console's read-only grant on the layers (Role + RoleBinding share the name).
+# The console's grant on the layers (Role + RoleBinding share the name).
 ROLE = "tripbot-console-burrito"
 
 
@@ -305,16 +305,16 @@ def test_tailnet_ui_rides_the_shared_proxy_fleet():
     )
 
 
-def test_console_reads_layers_and_nothing_else():
-    # The console's terraform panel reads layers; the trial's safety property is
-    # that nothing but Dana applies, so this grant must stay read-only and must
-    # not reach the runs, the repository, or the runner credentials.
+def test_console_reaches_layers_and_nothing_else():
+    # The console's terraform panel reads layers and asks for plans; the grant
+    # must not reach the runs (an apply is a TerraformRun), the repository, or
+    # the runner credentials, and must not create or delete a layer.
     objs = _synth()
     role = next(r for r in _kind(objs, "Role") if r["metadata"]["name"] == ROLE)
     assert role["metadata"]["namespace"] == TENANT_NS
     for rule in role["rules"]:
         assert rule["resources"] == ["terraformlayers"]
-        assert set(rule["verbs"]) <= {"get", "list", "watch"}
+        assert set(rule["verbs"]) <= {"get", "list", "watch", "patch"}
     binding = next(
         rb for rb in _kind(objs, "RoleBinding") if rb["metadata"]["name"] == ROLE
     )
@@ -340,3 +340,26 @@ def test_controller_metrics_are_scraped_and_reach_the_cloud():
 
     monitoring = MONITORING_VALUES.read_text()
     assert "burrito_terraform_layer_status" in monitoring
+
+
+def test_console_patch_is_confined_to_the_plan_annotation():
+    # `patch` could turn on autoApply; the admission policy is what keeps the
+    # trial's safety property (nothing but Dana applies) with that verb granted.
+    objs = _synth()
+    (policy,) = _kind(objs, "ValidatingAdmissionPolicy")
+    spec = policy["spec"]
+    assert spec["failurePolicy"] == "Fail"
+    (rule,) = spec["matchConstraints"]["resourceRules"]
+    assert rule["resources"] == ["terraformlayers"]
+    assert rule["operations"] == ["UPDATE"]
+    (cond,) = spec["matchConditions"]
+    for env in CONSOLE_ENVS:
+        assert f"system:serviceaccount:{env}:tripbot-console" in cond["expression"]
+    assert "object.spec == oldObject.spec" in {
+        v["expression"] for v in spec["validations"]
+    }
+    (binding,) = _kind(objs, "ValidatingAdmissionPolicyBinding")
+    assert binding["spec"] == {
+        "policyName": policy["metadata"]["name"],
+        "validationActions": ["Deny"],
+    }
