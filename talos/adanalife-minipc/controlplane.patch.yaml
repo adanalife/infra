@@ -240,27 +240,22 @@ trim:
   enabled: false
 ---
 apiVersion: v1alpha1
-kind: UserVolumeConfig
+kind: ExistingVolumeConfig
 # Internal NVMe data volume on the Samsung 9100 PRO 2TB (M.2 slot 2), mounted at
 # /var/mnt/nvme-data. Like `data` above it is a separate physical disk that
 # Talos never wipes on an apply-config/upgrade, without the USB link in the
 # path. Nothing is provisioned onto it by this document alone: the
 # local-path-provisioner nodePathMap decides where PVs land.
 #
-# Provisioning FORMATS the selected disk. The selector matches by transport and
-# size: the boot drive is a ~1TB NVMe and the T5 is USB, so the 2TB NVMe is the
-# only disk that satisfies it, and `!system_disk` refuses the boot drive
-# whatever its size.
+# An existing volume mounts a partition that is already formatted and never
+# provisions one: the selector finds the xfs partition by its GPT label, so an
+# empty or relabelled disk leaves the volume missing instead of formatted.
 #
 # No trim override: this disk takes the global FilesystemTrimConfig below.
 name: nvme-data
-provisioning:
-  diskSelector:
-    match: disk.transport == 'nvme' && disk.size > 1500u * GB && !system_disk
-  minSize: 100GB
-  grow: true
-filesystem:
-  type: xfs
+discovery:
+  volumeSelector:
+    match: volume.partition_label == "u-nvme-data"
 ---
 apiVersion: v1alpha1
 kind: SecurityProfileConfig
