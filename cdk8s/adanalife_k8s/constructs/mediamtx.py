@@ -89,6 +89,7 @@ rtmp: no
 {hls_block}
 webrtc: no
 srt: no
+moq: no
 metrics: yes
 metricsAddress: :{METRICS_PORT}
 # MediaMTX's built-in default auth grants `metrics` only to localhost,
@@ -168,10 +169,13 @@ class Mediamtx(Construct):
                 initial_delay_seconds=5,
                 period_seconds=5,
             ),
-            # The HLS muxer holds its segments in RAM, not on disk, and one open
-            # muxer takes the working set from ~32 to ~210 MiB (the console's
-            # /hls proxy, a single viewer), so the limit leaves room for it on
-            # top of the relay.
+            # The HLS muxer holds its segments in RAM, not on disk, so while
+            # anyone reads /hls the relay's memory follows the clip's bitrate:
+            # ~30 MiB with no viewer, ~100 at 5 Mbps, 400+ at 25. Go's collector
+            # lets garbage pile up to the size of the live heap between runs,
+            # which at 25 Mbps and up is past the limit below and drops the
+            # broadcast; GOMEMLIMIT makes it collect sooner instead.
+            env=[k8s.EnvVar(name="GOMEMLIMIT", value="400MiB")],
             resources=k8s.ResourceRequirements(
                 requests={
                     "cpu": k8s.Quantity.from_string("50m"),

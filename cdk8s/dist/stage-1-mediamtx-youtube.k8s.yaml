@@ -19,6 +19,7 @@ data:
     hlsSegmentCount: 7
     webrtc: no
     srt: no
+    moq: no
     metrics: yes
     metricsAddress: :9998
     # MediaMTX's built-in default auth grants `metrics` only to localhost,
@@ -63,14 +64,17 @@ spec:
   template:
     metadata:
       annotations:
-        adanalife.dev/config-hash: 70ff59a582
+        adanalife.dev/config-hash: 0c802108ae
         prometheus.io/port: "9998"
         prometheus.io/scrape: "true"
       labels:
         app: mediamtx-youtube
     spec:
       containers:
-        - image: ghcr.io/adanalife/mirror/mediamtx:1.19.2
+        - env:
+            - name: GOMEMLIMIT
+              value: 400MiB
+          image: ghcr.io/adanalife/mirror/mediamtx:1.19.2
           name: mediamtx-youtube
           ports:
             - containerPort: 8554
