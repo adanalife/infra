@@ -76,6 +76,10 @@ SYSTEM_NS = "burrito-system"
 # panel): one console per env, both on this cluster, both watching the same
 # cluster-wide Burrito. Namespace == env name, as everywhere else.
 CONSOLE_ENVS = ("prod-1", "stage-1")
+# The annotation that asks Burrito's layer controller for a plan now instead of
+# at the next drift check — what its UI's sync button sets.
+SYNC_NOW = "api.terraform.padok.cloud/sync-now"
+
 # Created by the chart (the `tenants[].serviceAccounts` entry in values.yml).
 # Named on every runner because the projected token below is what GCP
 # federates — its subject is this ServiceAccount.
@@ -233,6 +237,7 @@ class Burrito(Construct):
         self._oidc_client_secret()
         self._datastore_s3_secret()
         self._console_rbac()
+        self._console_plan_only()
         self._ui_ingress()
         self._lan_ingress()
 
@@ -489,9 +494,12 @@ class Burrito(Construct):
         """A Role + RoleBinding in the tenant namespace letting each env's
         `tripbot-console` ServiceAccount list TerraformLayers — the console's
         terraform drift panel, which reports each layer's last plan and links
-        out to here for the plan itself. Read-only and layers-only: the console
-        never triggers a run, and the trial never applies, so there is nothing
-        for it to mutate. Mirrors the console's Argo grant (argocd.py
+        out to here for the plan itself — and patch them, which is how its
+        "plan all" asks for a fresh plan (the sync-now annotation, the same
+        thing the UI's sync button sets). Layers-only. RBAC has no verb
+        narrower than `patch`, and a patch to a layer's spec could turn on
+        autoApply, so _console_plan_only() below refuses every console write
+        but that one annotation. Mirrors the console's Argo grant (argocd.py
         _console_argo_rbac), which the console can no more self-grant than this
         one — both namespaces are infra's.
         """
@@ -504,7 +512,7 @@ class Burrito(Construct):
                 k8s.PolicyRule(
                     api_groups=["config.terraform.padok.cloud"],
                     resources=["terraformlayers"],
-                    verbs=["get", "list", "watch"],
+                    verbs=["get", "list", "watch", "patch"],
                 )
             ],
         )
@@ -521,6 +529,107 @@ class Burrito(Construct):
                 )
                 for env in CONSOLE_ENVS
             ],
+        )
+
+    def _console_plan_only(self):
+        """A ValidatingAdmissionPolicy confining the console's `patch` on
+        TerraformLayers to the sync-now annotation. Anything else the console
+        sends is refused: a change to the spec (autoApply, the path, the runner
+        and its credential), to another annotation (the plan-run and
+        branch-commit ones name the plan an apply replays), or to the labels,
+        finalizers and owner references. It matches only the console's
+        ServiceAccounts, so Argo, the controller and a workstation are
+        untouched, and it fails closed: an expression that can't be evaluated
+        refuses the console's write.
+        """
+        name = "tripbot-console-burrito-plan-only"
+        # An absent map or list reads as an empty one, so a layer with no
+        # annotations yet compares like any other.
+        variables = [
+            {
+                "name": f"{when}_{field}",
+                "expression": f"has({obj}.metadata.{field}) ? {obj}.metadata.{field} : {empty}",
+            }
+            for field, empty in (
+                ("annotations", "{}"),
+                ("labels", "{}"),
+                ("finalizers", "[]"),
+                ("ownerReferences", "[]"),
+            )
+            for when, obj in (("new", "object"), ("old", "oldObject"))
+        ]
+        validations = [
+            {
+                "expression": "object.spec == oldObject.spec",
+                "message": "the console may not change a TerraformLayer's spec",
+            },
+            {
+                "expression": (
+                    f"variables.new_annotations.all(k, k == '{SYNC_NOW}' || "
+                    "(k in variables.old_annotations && "
+                    "variables.old_annotations[k] == variables.new_annotations[k])) && "
+                    f"variables.old_annotations.all(k, k == '{SYNC_NOW}' || "
+                    "k in variables.new_annotations)"
+                ),
+                "message": f"the console may set only the {SYNC_NOW} annotation",
+            },
+        ] + [
+            {
+                "expression": f"variables.new_{field} == variables.old_{field}",
+                "message": f"the console may not change a TerraformLayer's {field}",
+            }
+            for field in ("labels", "finalizers", "ownerReferences")
+        ]
+        policy = cdk8s.ApiObject(
+            self,
+            "console-plan-only",
+            api_version="admissionregistration.k8s.io/v1",
+            kind="ValidatingAdmissionPolicy",
+            metadata={"name": name},
+        )
+        policy.add_json_patch(
+            cdk8s.JsonPatch.add(
+                "/spec",
+                {
+                    "failurePolicy": "Fail",
+                    "matchConstraints": {
+                        "resourceRules": [
+                            {
+                                "apiGroups": [BURRITO_API.split("/")[0]],
+                                "apiVersions": ["*"],
+                                "operations": ["UPDATE"],
+                                "resources": ["terraformlayers"],
+                            }
+                        ]
+                    },
+                    "matchConditions": [
+                        {
+                            "name": "from-the-console",
+                            "expression": "request.userInfo.username in "
+                            + json.dumps(
+                                [
+                                    f"system:serviceaccount:{env}:tripbot-console"
+                                    for env in CONSOLE_ENVS
+                                ]
+                            ),
+                        }
+                    ],
+                    "variables": variables,
+                    "validations": validations,
+                },
+            )
+        )
+        binding = cdk8s.ApiObject(
+            self,
+            "console-plan-only-binding",
+            api_version="admissionregistration.k8s.io/v1",
+            kind="ValidatingAdmissionPolicyBinding",
+            metadata={"name": name},
+        )
+        binding.add_json_patch(
+            cdk8s.JsonPatch.add(
+                "/spec", {"policyName": name, "validationActions": ["Deny"]}
+            )
         )
 
     def _lan_ingress(self):

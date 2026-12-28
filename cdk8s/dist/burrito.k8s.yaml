@@ -555,6 +555,7 @@ rules:
       - get
       - list
       - watch
+      - patch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -572,6 +573,63 @@ subjects:
   - kind: ServiceAccount
     name: tripbot-console
     namespace: stage-1
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: tripbot-console-burrito-plan-only
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - config.terraform.padok.cloud
+        apiVersions:
+          - "*"
+        operations:
+          - UPDATE
+        resources:
+          - terraformlayers
+  matchConditions:
+    - name: from-the-console
+      expression: request.userInfo.username in ["system:serviceaccount:prod-1:tripbot-console", "system:serviceaccount:stage-1:tripbot-console"]
+  variables:
+    - name: new_annotations
+      expression: "has(object.metadata.annotations) ? object.metadata.annotations : {}"
+    - name: old_annotations
+      expression: "has(oldObject.metadata.annotations) ? oldObject.metadata.annotations : {}"
+    - name: new_labels
+      expression: "has(object.metadata.labels) ? object.metadata.labels : {}"
+    - name: old_labels
+      expression: "has(oldObject.metadata.labels) ? oldObject.metadata.labels : {}"
+    - name: new_finalizers
+      expression: "has(object.metadata.finalizers) ? object.metadata.finalizers : []"
+    - name: old_finalizers
+      expression: "has(oldObject.metadata.finalizers) ? oldObject.metadata.finalizers : []"
+    - name: new_ownerReferences
+      expression: "has(object.metadata.ownerReferences) ? object.metadata.ownerReferences : []"
+    - name: old_ownerReferences
+      expression: "has(oldObject.metadata.ownerReferences) ? oldObject.metadata.ownerReferences : []"
+  validations:
+    - expression: object.spec == oldObject.spec
+      message: the console may not change a TerraformLayer's spec
+    - expression: variables.new_annotations.all(k, k == 'api.terraform.padok.cloud/sync-now' || (k in variables.old_annotations && variables.old_annotations[k] == variables.new_annotations[k])) && variables.old_annotations.all(k, k == 'api.terraform.padok.cloud/sync-now' || k in variables.new_annotations)
+      message: the console may set only the api.terraform.padok.cloud/sync-now annotation
+    - expression: variables.new_labels == variables.old_labels
+      message: the console may not change a TerraformLayer's labels
+    - expression: variables.new_finalizers == variables.old_finalizers
+      message: the console may not change a TerraformLayer's finalizers
+    - expression: variables.new_ownerReferences == variables.old_ownerReferences
+      message: the console may not change a TerraformLayer's ownerReferences
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: tripbot-console-burrito-plan-only
+spec:
+  policyName: tripbot-console-burrito-plan-only
+  validationActions:
+    - Deny
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
