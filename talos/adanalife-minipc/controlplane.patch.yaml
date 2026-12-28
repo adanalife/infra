@@ -53,8 +53,8 @@ machine:
     # kernel modules; the Factory resolves the legacy `i915-ucode` spelling
     # to the same extension, so the VAAPI path is byte-identical.
     #
-    # Two kernel args, both scoped to the Samsung T5 (the /var/mnt/data
-    # UserVolume) by its USB ID 04e8:61f5:
+    # Two kernel args, both scoped to the Samsung T5 (a USB SSD, attached
+    # but carrying no volume) by its USB ID 04e8:61f5:
     #
     #   usb-storage.quirks=04e8:61f5:u  forces the plain usb-storage driver (no
     #     UAS command queuing). The drive drops off the USB bus under sustained
@@ -198,61 +198,26 @@ auto: "off"
 hostname: adanalife-minipc
 ---
 apiVersion: v1alpha1
-kind: UserVolumeConfig
-# Durable data volume on the Samsung Portable SSD T5 (1.8T, USB), mounted at
-# /var/mnt/data. local-path's backing dir (Postgres, NATS JetStream) lives here
-# rather than the default under /var/lib: /var/lib sits on the Kingston NVMe's
-# EPHEMERAL partition, which Talos WIPES on any control-plane reconfig/upgrade —
-# the cause of the 2026-05-19 and 2026-06-15 prod-DB losses (the retain reclaim
-# policy is irrelevant, the wipe is below the PV layer). A UserVolume is a
-# SEPARATE physical disk with its own partition; Talos never wipes it on an
-# apply-config/upgrade. The local-path-provisioner nodePathMap points at
-# /var/mnt/data/local-path-provisioner (see k8s/local-path-provisioner/prod-1).
-#
-# Unlike KubeSpan/Cilium/Tailscale above, a UserVolume is NOT creation-time:
-# Talos provisions (partitions + formats) the disk on the next config reconcile
-# of the RUNNING node — no wipe-reinstall required. Provisioning FORMATS the
-# selected disk, so anything already on it must be copied off first.
-#
-# USB caveat: the T5 is USB-attached (less bulletproof than an internal M.2 for
-# an always-on DB volume). It's a strict improvement over the ephemeral
-# partition; the long-term target is an internal PLP M.2, which this same config
-# migrates to by re-pointing the diskSelector.
-#
-# diskSelector matches by transport+size: the T5 is the only USB disk and the
-# only disk >1TB, so this can't accidentally select the ~950GB Kingston NVMe.
-name: data
-provisioning:
-  diskSelector:
-    match: disk.transport == 'usb' && disk.size > 1000u * GB
-  # minSize is required by Talos; grow: true then expands the partition to fill
-  # the whole ~1.8T disk (the T5 is dedicated to this one volume).
-  minSize: 100GB
-  grow: true
-filesystem:
-  type: xfs
-# The global FilesystemTrimConfig below does not apply here. This disk is the
-# Samsung T5 behind the usb-storage UAS quirk — it already drops off the bus
-# under sustained write load, and discard traffic over that link is exactly the
-# class of I/O the quirk exists to avoid. The internal NVMe gets its trims; this
-# one does not.
-trim:
-  enabled: false
----
-apiVersion: v1alpha1
 kind: ExistingVolumeConfig
-# Internal NVMe data volume on the Samsung 9100 PRO 2TB (M.2 slot 2), mounted at
-# /var/mnt/nvme-data. Like `data` above it is a separate physical disk that
-# Talos never wipes on an apply-config/upgrade, without the USB link in the
-# path. Nothing is provisioned onto it by this document alone: the
-# local-path-provisioner nodePathMap decides where PVs land.
+# Durable data volume on the Samsung 9100 PRO 2TB (internal NVMe, M.2 slot 2),
+# mounted at /var/mnt/data. local-path's backing dir (Postgres, NATS JetStream)
+# and the ARC and Burrito hostPath dirs live here rather than under /var/lib:
+# /var/lib sits on the Kingston NVMe's EPHEMERAL partition, which Talos WIPES on
+# any control-plane reconfig/upgrade — the cause of the 2026-05-19 and
+# 2026-06-15 prod-DB losses (the retain reclaim policy is irrelevant, the wipe
+# is below the PV layer). This is a SEPARATE physical disk with its own
+# partition; Talos never wipes it on an apply-config/upgrade. The
+# local-path-provisioner nodePathMap points at
+# /var/mnt/data/local-path-provisioner (see k8s/local-path-provisioner/prod-1).
 #
 # An existing volume mounts a partition that is already formatted and never
 # provisions one: the selector finds the xfs partition by its GPT label, so an
-# empty or relabelled disk leaves the volume missing instead of formatted.
+# empty or relabelled disk leaves the volume missing instead of formatted. The
+# label reads `u-nvme-data` while the volume is named `data`, which is what
+# puts this disk at the mount point every consumer already uses.
 #
 # No trim override: this disk takes the global FilesystemTrimConfig below.
-name: nvme-data
+name: data
 discovery:
   volumeSelector:
     match: volume.partition_label == "u-nvme-data"
@@ -278,10 +243,10 @@ workloadIsolation: true
 ---
 apiVersion: v1alpha1
 kind: FilesystemTrimConfig
-# Periodic fstrim of eligible volumes, so the Kingston NVMe keeps its write
-# performance as the EPHEMERAL partition churns. Talos hashes a stable schedule
+# Periodic fstrim of eligible volumes, so both NVMe drives keep their write
+# performance as the EPHEMERAL partition and the data volume churn. Talos hashes a stable schedule
 # per node and volume rather than trimming everything at once.
 #
 # Clusters generated on Talos 1.14+ ship this document by default; an upgraded
-# cluster has no trimming until it is applied. The T5 UserVolume opts out above.
+# cluster has no trimming until it is applied.
 interval: 168h0m0s
