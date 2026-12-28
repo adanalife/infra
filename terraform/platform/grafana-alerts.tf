@@ -5189,7 +5189,10 @@ resource "grafana_rule_group" "burrito_health" {
 
   rule {
     name = "Terraform layer has had an unapplied plan for a week"
-    # The same share as the day-long rule above, over seven days.
+    # A plan pending now and pending a week ago, with no empty plan in between.
+    # The day-long rule's share can't say this over a week: a layer that merges
+    # and applies daily spends most of the week pending with nothing in it older
+    # than hours. The look back a week keeps a layer added since then quiet.
     for            = "1h"
     condition      = "C"
     no_data_state  = "OK"
@@ -5197,7 +5200,7 @@ resource "grafana_rule_group" "burrito_health" {
 
     annotations = {
       summary     = "Terraform layer {{ $labels.layer_name }} has had an unapplied plan for a week — a merged change is not live"
-      description = "burrito_terraform_layer_status{layer_name=\"{{ $labels.layer_name }}\", status=\"warning\"} has held for over 90% of the last 7 days: Burrito's hourly plan for this workspace keeps coming back non-empty. Usually that is a merged change waiting for its apply — on the platform layer that includes alert rules and dashboards, which watch nothing until then. Read the plan in the UI at https://burrito.prod.whereisdana.today, then apply the workspace from a laptop (`task tf:{core,platform,stage,prod,prod-data}:apply` in the infra repo). If nothing was merged, the plan is real drift: something changed the resource out of band. no_data is OK: the gauge drops the warning label once the plan is empty."
+      description = "burrito_terraform_layer_status{layer_name=\"{{ $labels.layer_name }}\", status=\"warning\"} held a week ago and holds now, with no status=\"success\" sample between: Burrito's hourly plan for this workspace has not come back empty once in 7 days. Usually that is a merged change waiting for its apply — on the platform layer that includes alert rules and dashboards, which watch nothing until then. Read the plan in the UI at https://burrito.prod.whereisdana.today, then apply the workspace from a laptop (`task tf:{core,platform,stage,prod,prod-data}:apply` in the infra repo). If nothing was merged, the plan is real drift: something changed the resource out of band. no_data is OK: the gauge drops the warning label once the plan is empty."
     }
     labels = {
       severity = "warning"
@@ -5213,7 +5216,7 @@ resource "grafana_rule_group" "burrito_health" {
       datasource_uid = data.grafana_data_source.prometheus.uid
       model = jsonencode({
         refId         = "A"
-        expr          = "sum by (layer_name) (count_over_time(burrito_terraform_layer_status{status=\"warning\"}[7d])) / scalar(sum(count_over_time(up{job=\"burrito-controllers\"}[7d])))"
+        expr          = "sum by (layer_name) (count_over_time(burrito_terraform_layer_status{status=\"warning\"}[1h])) and sum by (layer_name) (count_over_time(burrito_terraform_layer_status{status=\"warning\"}[1h] offset 7d)) unless sum by (layer_name) (count_over_time(burrito_terraform_layer_status{status=\"success\"}[7d]))"
         instant       = true
         intervalMs    = 60000
         maxDataPoints = 43200
@@ -5232,7 +5235,7 @@ resource "grafana_rule_group" "burrito_health" {
         expression = "A"
         conditions = [{
           type      = "query"
-          evaluator = { type = "gt", params = [0.9] }
+          evaluator = { type = "gt", params = [0] }
           operator  = { type = "and" }
           query     = { params = ["A"] }
           reducer   = { type = "last", params = [] }
