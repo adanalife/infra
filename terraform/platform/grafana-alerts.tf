@@ -925,6 +925,116 @@ resource "grafana_rule_group" "host_storage" {
       })
     }
   }
+
+  // Drive health from SMART (smartctl-exporter, k8s/monitoring/smartctl-exporter).
+  // critical_warning is the drive's own bitmask: spare below its threshold,
+  // reliability degraded, read-only mode, over temperature. Media errors alert
+  // on growth, since the counter is lifetime and never clears.
+  rule {
+    name           = "minipc NVMe reports a health fault"
+    for            = "5m"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "an NVMe drive in the minipc raised a SMART critical warning or a new media error"
+      description = "smartctl_device_critical_warning is non-zero, or smartctl_device_media_errors grew in the last day. The `device` label in Explore names the drive: nvme1 is the data volume (Postgres, corpus), nvme0 the boot disk (etcd). Confirm the latest Postgres base backup is fresh, then plan the replacement: this is the drive saying it is losing data or about to refuse writes."
+    }
+    labels = {
+      severity = "critical"
+      service  = "storage"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 300
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "max(smartctl_device_critical_warning) + max(increase(smartctl_device_media_errors[1d]))"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [0] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+
+  rule {
+    name           = "minipc NVMe wear above 80%"
+    for            = "1h"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "an NVMe drive in the minipc has used over 80% of its rated write endurance"
+      description = "smartctl_device_percentage_used is the drive's own estimate of rated endurance consumed. Past 100% it usually keeps working, out of warranty and with less margin. Order a replacement, and check what is writing: `rate(node_disk_written_bytes_total[1d])` on VictoriaMetrics, where CI runners have been the largest writer."
+    }
+    labels = {
+      severity = "warning"
+      service  = "storage"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 300
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "max(smartctl_device_percentage_used)"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [80] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
 }
 
 // Host lifecycle — the minipc going away and coming back.
