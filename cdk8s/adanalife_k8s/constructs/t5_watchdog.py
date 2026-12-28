@@ -1,30 +1,28 @@
-"""T5 watchdog — auto-reboots the minipc when /var/mnt/data stops answering,
-and reports (log-only) when the node is cut off from its network.
+"""T5 watchdog — reports when /var/mnt/data stops answering, or when the node
+is cut off from its network. Both triggers are log-only.
 
-The Samsung T5 that carries the `u-data` UserVolume (every local-path PV: both
-postgreses, playout's corpus, VictoriaMetrics, the ARC work dir) has dropped off
-the USB bus four times. A drop shuts down the XFS, and Talos has no remount verb
-and will not re-bind a UserVolume whose device node changed — so the only fix is
-a node reboot. On 2026-09-13 the node sat with every data-backed pod in
-`CreateContainerError` for **5h28m** waiting for a human to type `talosctl
-reboot`; the reboot itself took 2 minutes to a mounted volume.
+/var/mnt/data is the internal NVMe carrying every local-path PV: both
+postgreses, playout's corpus, VictoriaMetrics, the ARC work dir. The watchdog is
+named for the USB Samsung T5 that held it before, whose drops only a reboot
+could clear. A reboot does not bring back a failing internal drive and could
+loop on one, so the disk trigger logs what it would do and the
+`minipc data volume unreadable` Grafana rule pages a human on that line.
 
-This closes that gap: probe the volume, and when it has been unreadable for
-CONFIRM_POLLS consecutive reads, issue the reboot.
+The probe reads the volume every POLL_INTERVAL; CONFIRM_POLLS consecutive
+unreadable probes is a trigger.
 
 **The probe goes over the Talos API, not a mount.** `talosctl list /var/mnt/data`
 does the readdir host-side, so this pod holds no hostPath and cannot itself land
-in the `CreateContainerError` that every T5-mounting pod hits during the exact
+in the `CreateContainerError` that every pod on the volume hits during the exact
 fault it exists to catch. A fault is either EIO in the command's error (a
-shut-down XFS) or an empty listing (the device re-enumerated and the mount is
-gone) — the two shapes the incidents produced. Anything else — a timeout, a
+shut-down XFS) or an empty listing (the mount is gone). Anything else — a timeout, a
 refused or unavailable Talos API — means the probe couldn't ask, not that the
 disk is gone: it is logged as `UNKNOWN` and neither counts toward the reboot
 nor clears a fault streak. On 2026-10-15 a network loss reached the pod-to-node
 API path, and a probe that read its timeouts as a dead disk could reboot prod
 on a night when only the API is sick.
 
-Before the reboot it writes a Kubernetes Event naming the reason
+Before an armed reboot it writes a Kubernetes Event naming the reason
 (`nodeevent.py`, see constructs/node_event.py), since its own last log lines
 are the ones least likely to reach Loki.
 
@@ -38,14 +36,14 @@ process's own monotonic clock, which resets with the pod on every boot:
 
 Together those bound the worst case to one reboot per STARTUP_GRACE.
 
-**ARMED.** `DRY_RUN=false`: the trigger runs the real `talosctl reboot`. The
+**LOG-ONLY.** `DRY_RUN=true`: the trigger logs the `talosctl reboot` it would
+run, on every poll while the fault lasts. `DRY_RUN=false` arms it. The
 credential is the `t5-watchdog-talosconfig` Secret, delivered by the
 ExternalSecret emitted here from SSM `/k8s/ups/talosconfig` — the same
 `os:operator` talosconfig the UPS monitor holds (the narrowest Talos role that
 permits reboot; no config-write/admin). Sharing it is deliberate: the scope is
-identical. To stand down: flip `DRY_RUN` to "true" (log-only) — the optional
-Secret mount and the manual-sync Argo Application remain as the other two
-gates.
+identical. The optional Secret mount and the manual-sync Argo Application are
+the other two gates.
 
 **A second trigger: the node cut off from its network.** On 2026-10-15 the
 minipc could reach neither its LAN nor the internet for 97 minutes, and a reboot
@@ -94,21 +92,20 @@ from adanalife_k8s.naming import (
 
 NAME = "t5-watchdog"
 NAMESPACE = "node-watchdog"
-# The UserVolume mount point (u-data), where local-path provisions every PV.
+# The data volume's mount point, where local-path provisions every PV.
 PROBE_PATH = "/var/mnt/data"
 POLL_INTERVAL = "20"  # seconds between probes
-# Consecutive failed probes before the reboot. 3 x 20s ≈ a minute of sustained
-# fault — long enough that a single slow API read can't reboot prod, short
-# enough to be irrelevant next to the 5h28m it replaces.
+# Consecutive failed probes before the trigger. 3 x 20s ≈ a minute of sustained
+# fault — long enough that a single slow API read can't fire it.
 CONFIRM_POLLS = "3"
 # No reboot in the first 15 minutes of this process's life. The pod restarts
 # with the node, so this doubles as the once-per-15-minutes loop guard.
 STARTUP_GRACE = "900"
 PROBE_TIMEOUT = "30"  # seconds allowed for a single `talosctl list`
 REBOOT_TIMEOUT = "120"  # seconds allowed for a single `talosctl reboot`
-# ARMED — the trigger executes the real `talosctl reboot`. Flip to "true" for
-# log-only mode (it logs the command it WOULD run). See the module docstring.
-DRY_RUN = "false"
+# Log-only: the trigger logs the reboot it would issue. "false" arms the real
+# `talosctl reboot`. See the module docstring.
+DRY_RUN = "true"
 # The network trigger: the LAN gateway, then two unrelated outside addresses.
 # All by IP. Every one must be unreachable for the network to count as down.
 NET_TARGETS = "192.168.40.1:53,1.1.1.1:443,8.8.8.8:443"
@@ -370,8 +367,8 @@ else:
 
 
 class T5Watchdog(Construct):
-    """The T5 watchdog + its probe ConfigMap. Cluster-singleton (one minipc, one
-    T5) in its own `node-watchdog` namespace — env-agnostic, authored once and
+    """The T5 watchdog + its probe ConfigMap. Cluster-singleton (one minipc) in
+    its own `node-watchdog` namespace — env-agnostic, authored once and
     delivered by a dedicated Argo Application (see constructs/argocd.py)."""
 
     def __init__(self, scope: Construct, id: str = NAME):

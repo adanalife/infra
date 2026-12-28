@@ -1,0 +1,29 @@
+# Helm values for prometheus-community/prometheus-smartctl-exporter: SMART
+# health, wear and media errors for the minipc's NVMe drives, which
+# node-exporter does not read.
+#
+# The chart runs the container privileged (SMART is a raw device ioctl), so it
+# lives in the PSA-privileged `monitoring-host` namespace beside node-exporter.
+
+common:
+  config:
+    # NVMe only: SMART passthrough over the T5's USB bridge is not worth the
+    # risk of upsetting it, and nothing is mounted from it.
+    device_include: nvme
+
+# Discovered by k8s-monitoring's annotationAutodiscovery.
+podAnnotations:
+  prometheus.io/scrape: "true"
+  prometheus.io/port: "9633"
+
+# The chart's RoleBinding points at a PodSecurityPolicy ClusterRole that does
+# not exist here.
+rbac:
+  create: false
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 64Mi

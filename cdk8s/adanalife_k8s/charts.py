@@ -307,7 +307,7 @@ class GatusChart(Chart):
 
 
 class T5WatchdogChart(Chart):
-    """The T5 watchdog — a cluster-singleton (one minipc, one T5) in its own
+    """The T5 watchdog — a cluster-singleton (one minipc) in its own
     `node-watchdog` namespace. Env-agnostic, so it's authored once and synthed to
     dist/t5-watchdog.k8s.yaml, delivered by a dedicated minipc-only Argo
     Application (see constructs/argocd.py — gated off the k3d dev instance, which

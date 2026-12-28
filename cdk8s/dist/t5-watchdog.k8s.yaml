@@ -418,7 +418,7 @@ spec:
             - name: TALOSCTL
               value: /opt/talos/talosctl
             - name: DRY_RUN
-              value: "false"
+              value: "true"
             - name: NET_TARGETS
               value: 192.168.40.1:53,1.1.1.1:443,8.8.8.8:443
             - name: NET_CONFIRM

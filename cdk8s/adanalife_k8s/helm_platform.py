@@ -374,6 +374,19 @@ def cluster_components(
         )
     )
 
+    # NVMe SMART health + wear. minipc only: the k3d dev node has no real disks.
+    if minipc:
+        components.append(
+            HelmComponent(
+                "smartctl-exporter",
+                "prometheus-community",
+                "prometheus-smartctl-exporter",
+                "prometheus-smartctl-exporter",
+                "monitoring-host",
+                value_files=("monitoring/smartctl-exporter/values.yml",),
+            )
+        )
+
     # VictoriaMetrics — the local, full-fidelity metrics store that
     # k8s-monitoring's localMetrics destination writes to (the Grafana Cloud
     # destination gets the series-cap-trimmed subset). minipc only: dev ships
