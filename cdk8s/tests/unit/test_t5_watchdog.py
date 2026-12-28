@@ -4,12 +4,13 @@ The load-bearing assertion is that the watchdog can survive the fault it exists
 to catch: it holds no hostPath, so kubelet can't strand it in
 CreateContainerError the way it stranded every T5-mounting pod on 2026-09-13.
 The rest pins the two reboot-loop guards (run the probe's own self-check) and the
-Argo posture — minipc-only, MANUAL sync, since this unit's one action is
-rebooting the node that runs prod.
+Argo posture — minipc-only, MANUAL sync, since an armed trigger reboots the node
+that runs prod.
 """
 
 import subprocess
 import sys
+from pathlib import Path
 
 from cdk8s import Chart
 from cdk8s import Testing as K8sTesting
@@ -62,6 +63,18 @@ def test_probe_selfcheck_passes():
     )
     assert r.returncode == 0, r.stderr
     assert "selftest ok" in r.stdout
+
+
+def test_disk_trigger_ships_log_only_with_the_line_grafana_pages_on():
+    # A reboot cannot fix a failing internal drive, so the disk trigger only
+    # logs; the Grafana rule matches this text, so the two must agree.
+    objs = _synth()
+    env = {e["name"]: e.get("value") for e in _pod(objs)["containers"][0]["env"]}
+    assert env["DRY_RUN"] == "true"
+    alerts = Path(__file__).parents[3] / "terraform/platform/grafana-alerts.tf"
+    assert f"TRIGGER ({env['PROBE_PATH']}" in alerts.read_text()
+    assert 'log(f"!! TRIGGER ({reason})' in _script(objs)
+    assert 'reboot(f"{PATH} unreadable' in _script(objs)
 
 
 def test_network_trigger_ships_log_only_and_dials_addresses():

@@ -112,8 +112,8 @@ if not only:
     # k3d dev Argo doesn't reference it — that cluster can't reach the Synology
     # NUT server). See constructs/ups_monitor.py.
     UpsMonitorChart(app, "ups-monitor")
-    # The T5 watchdog — same singleton shape, reboots the node when the
-    # /var/mnt/data UserVolume stops answering. See constructs/t5_watchdog.py.
+    # The T5 watchdog — same singleton shape, reports when the
+    # /var/mnt/data volume stops answering. See constructs/t5_watchdog.py.
     T5WatchdogChart(app, "t5-watchdog")
     # ARC supporting unit (namespaces + runner LimitRange + GitHub App
     # ExternalSecret) — cluster-singleton, delivered by a minipc-only Argo

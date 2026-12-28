@@ -604,32 +604,31 @@ resource "grafana_rule_group" "go_runtime" {
   }
 }
 
-// Host-storage alert — the Samsung T5 USB SSD is the Talos UserVolume backing
-// every durable PV on the minipc (prod+stage Postgres, NATS JetStream, the vlc
-// cache). When the USB link drops the device off the bus, xfs shuts the
-// filesystem down and every service on it starts logging "input/output error";
-// prod+stage Postgres go CreateContainerError until a node reboot re-enumerates
-// the disk. This alerts off Loki rather than the pod-state KSM metrics on
-// purpose: those series are dropped by the Mimir active-series cap (see the
-// metrics-budget note below), but logs ride a separate, uncapped path. severity
-// = critical so it escalates to ntfy (phone) as well as Discord.
+// Host-storage alerts — /var/mnt/data, the minipc's internal Samsung 9100 PRO
+// NVMe (nvme1n1), holds every durable PV: prod+stage Postgres, NATS JetStream,
+// VictoriaMetrics, the dashcam corpus mirror. If the drive stops answering, xfs
+// shuts the filesystem down and every service on it logs "input/output error".
+// This alerts off Loki rather than the pod-state KSM metrics on purpose: those
+// series are dropped by the Mimir active-series cap (see the metrics-budget
+// note below), but logs ride a separate, uncapped path. severity = critical so
+// it escalates to ntfy (phone) as well as Discord.
 // A kubelet stat of a stale NFS volume reports the same words when the NAS is
-// down; the NFS mount path excludes those so this stays a T5 signal.
+// down; the NFS mount path excludes those so this stays a local-disk signal.
 resource "grafana_rule_group" "host_storage" {
   name             = "host-storage"
   folder_uid       = grafana_folder.tripbot.uid
   interval_seconds = local.alert_eval_interval_seconds
 
   rule {
-    name           = "minipc T5 SSD I/O fault"
+    name           = "minipc data volume I/O fault"
     for            = "0m"
     condition      = "C"
     no_data_state  = "OK"
     exec_err_state = "Error"
 
     annotations = {
-      summary     = "minipc durable SSD is throwing I/O errors (Postgres/NATS/vlc volume)"
-      description = "A service on the minipc logged \"input/output error\" — the signature of the Samsung T5 USB SSD dropping off the bus (xfs shuts down; prod+stage Postgres go CreateContainerError). Recovery: reboot the node to re-enumerate the disk and replay the xfs log — `talosctl -e minipc.whereisdana.today -n minipc.whereisdana.today reboot` (reboot does NOT wipe the UserVolume). The hourly S3 pg_dump is the backstop; the root fix is the physical USB link (USB4/rear port + known-good short cable)."
+      summary     = "minipc data volume is throwing I/O errors (Postgres/NATS/corpus)"
+      description = "A service on the minipc logged \"input/output error\", which means a filesystem under it stopped answering; if it is /var/mnt/data, prod+stage Postgres and playout are down with it. The sibling `minipc kernel: storage device lost` rule says whether the kernel saw the drive fail. Check `talosctl -n minipc.whereisdana.today get disks` first. If nvme1n1 (Samsung 9100 PRO) is listed, one `talosctl -n minipc.whereisdana.today reboot` replays the xfs log and remounts it; a reboot does NOT wipe the volume. If it is missing, or the fault returns after that reboot, the drive or its slot is failing: stop rebooting and restore onto another disk (Postgres from the CNPG archive or the hourly S3 pg_dump, the corpus from the NAS)."
     }
     labels = {
       severity = "critical"
@@ -681,11 +680,14 @@ resource "grafana_rule_group" "host_storage" {
 
   // The same fault read at the kernel, one layer upstream of the rule above.
   // That one keys on application pods logging "input/output error", which makes
-  // it a fallout detector: it cannot distinguish a T5 drop from an NFS hiccup,
-  // and it goes NoData the moment the affected pods stop logging at all — both
-  // true on 2026-09-13. These three strings come from the kernel itself and say
-  // exactly which failure happened. Sourced from the `kmsg` pod's stdout (see
-  // cdk8s constructs/kmsg.py), which streams `talosctl dmesg --follow --tail`.
+  // it a fallout detector: it cannot distinguish a lost disk from an NFS hiccup,
+  // and it goes NoData the moment the affected pods stop logging at all. These
+  // strings come from the kernel itself: an NVMe command timeout or controller
+  // reset, a block-layer read/write error on an NVMe device, and an xfs
+  // shutdown. Both NVMe drives match, the boot disk included. A bare
+  // `USB disconnect` is left out: no mounted volume is on USB.
+  // Sourced from the `kmsg` pod's stdout (see cdk8s constructs/kmsg.py), which
+  // streams `talosctl dmesg --follow --tail`.
   // Keep BOTH rules: this one is precise, the other still fires if the shipper
   // is the thing that is down.
   rule {
@@ -696,8 +698,8 @@ resource "grafana_rule_group" "host_storage" {
     exec_err_state = "Error"
 
     annotations = {
-      summary     = "kernel reported a USB disconnect or an xfs shutdown on the minipc"
-      description = "The minipc's kernel log carried `USB disconnect`, `log I/O error` or `Filesystem has been shut down` — the Samsung T5 leaving the USB bus, which takes prod+stage Postgres, playout's corpus, VictoriaMetrics and the ARC work dir with it. Recovery is a reboot, and only a reboot: Talos does not re-bind a UserVolume whose device node changed, so the drive re-enumerates as sdb and nothing remounts it. `talosctl -e minipc.whereisdana.today -n minipc.whereisdana.today reboot` (this does NOT wipe the UserVolume; xfs replays its log on the way up). Note the drop does not need load to happen — on 2026-09-13 the box was idle, with no CI running and the disk near-quiet."
+      summary     = "kernel reported an NVMe fault or an xfs shutdown on the minipc"
+      description = "The minipc's kernel log carried an NVMe timeout, reset or I/O error, or an xfs shutdown. The matching line names the device: nvme1n1 is /var/mnt/data (prod+stage Postgres, playout's corpus, VictoriaMetrics, the ARC work dir), nvme0n1 is the boot disk (etcd, container images). A single timeout the controller recovers from leaves everything running; an xfs shutdown does not. Check `talosctl -n minipc.whereisdana.today get disks` first. If nvme1n1 (Samsung 9100 PRO) is listed, one `talosctl -n minipc.whereisdana.today reboot` replays the xfs log and remounts it; a reboot does NOT wipe the volume. If it is missing, or the fault returns after that reboot, the drive or its slot is failing: stop rebooting and restore onto another disk (Postgres from the CNPG archive or the hourly S3 pg_dump, the corpus from the NAS)."
     }
     labels = {
       severity = "critical"
@@ -715,7 +717,7 @@ resource "grafana_rule_group" "host_storage" {
       query_type = "instant"
       model = jsonencode({
         refId         = "A"
-        expr          = "sum(count_over_time({cluster=\"adanalife-minipc\", namespace=\"kmsg\"} |~ \"USB disconnect|log I/O error|Filesystem has been shut down\" [5m]))"
+        expr          = "sum(count_over_time({cluster=\"adanalife-minipc\", namespace=\"kmsg\"} |~ \"nvme nvme[0-9]+: .*(timeout, (aborting|reset|completion|disable)|controller is down|Disabling device|not ready)|(I/O|critical medium) error, dev nvme|log I/O error|Filesystem has been shut down\" [5m]))"
         queryType     = "instant"
         instant       = true
         intervalMs    = 60000
@@ -744,7 +746,7 @@ resource "grafana_rule_group" "host_storage" {
     }
   }
 
-  // Capacity, the other way the T5 takes prod down. The I/O-fault rule above
+  // Capacity, the other way the data volume takes prod down. The I/O-fault rule above
   // catches the disk vanishing; these catch it filling, which has no log
   // signature at all until writes start failing. Two tiers off one ratio
   // expression: 25% warning (act this week) and 15% critical (act now).
@@ -760,15 +762,15 @@ resource "grafana_rule_group" "host_storage" {
   // a large ingest batch causes while it stages and then prunes.
 
   rule {
-    name           = "minipc T5 SSD filling (below 25% free)"
+    name           = "minipc data volume filling (below 25% free)"
     for            = "30m"
     condition      = "C"
     no_data_state  = "OK"
     exec_err_state = "Error"
 
     annotations = {
-      summary     = "minipc T5 SSD below 25% free (2TB durable volume)"
-      description = "The T5 UserVolume at /var/mnt/data backs every local-path PV on the minipc — prod + stage Postgres, NATS, VictoriaMetrics, and the ~700Gi live dashcam corpus mirror. At 25% free (~500GB of 2TB) there is still room to act, but the trend is the signal: this is the tier meant to be caught during working hours rather than at 3am. What to check, in order: `talosctl -e minipc.whereisdana.today -n minipc.whereisdana.today df` for the mount, then `du -xh --max-depth=1 /var/mnt/data` to find which local-path PV grew. The usual causes are a footage-ingest or dashcam-localize job writing an unsized batch, and Postgres WAL/log growth. Levers: stop the runaway writer job, prune the data it already wrote, and re-run the dashcam-localize sizing so the next batch is bounded. Deleting the redundant `_all` corpus mirror is NOT one — it is not redundant free space, it is the live corpus. The hourly S3 pg_dump is the backstop for Postgres data, not for staying up: at 0 bytes free the database stops accepting writes regardless."
+      summary     = "minipc data volume below 25% free (2TB NVMe)"
+      description = "The NVMe at /var/mnt/data backs every local-path PV on the minipc — prod + stage Postgres, NATS, VictoriaMetrics, and the ~700Gi live dashcam corpus mirror. At 25% free (~500GB of 2TB) there is still room to act, but the trend is the signal: this is the tier meant to be caught during working hours rather than at 3am. What to check, in order: `talosctl -e minipc.whereisdana.today -n minipc.whereisdana.today df` for the mount, then `du -xh --max-depth=1 /var/mnt/data` to find which local-path PV grew. The usual causes are a footage-ingest or dashcam-localize job writing an unsized batch, and Postgres WAL/log growth. Levers: stop the runaway writer job, prune the data it already wrote, and re-run the dashcam-localize sizing so the next batch is bounded. Deleting the redundant `_all` corpus mirror is NOT one — it is not redundant free space, it is the live corpus. The hourly S3 pg_dump is the backstop for Postgres data, not for staying up: at 0 bytes free the database stops accepting writes regardless."
     }
     labels = {
       severity = "warning"
@@ -813,15 +815,15 @@ resource "grafana_rule_group" "host_storage" {
   }
 
   rule {
-    name           = "minipc T5 SSD nearly full (below 15% free)"
+    name           = "minipc data volume nearly full (below 15% free)"
     for            = "30m"
     condition      = "C"
     no_data_state  = "OK"
     exec_err_state = "Error"
 
     annotations = {
-      summary     = "minipc T5 SSD below 15% free — a full disk stops prod Postgres and the dashcam stream"
-      description = "The T5 UserVolume at /var/mnt/data is under 15% free (~300GB of 2TB). When it hits zero, prod Postgres stops accepting WAL writes and the live dashcam corpus mirror stops — the stream and the bot both go down together, which is why this escalates to ntfy rather than Discord alone. Local-path claim sizes are hostPath bookkeeping and enforce nothing, so one runaway writer can consume the whole volume. What to check, in order: `talosctl -e minipc.whereisdana.today -n minipc.whereisdana.today df` for the mount, then `du -xh --max-depth=1 /var/mnt/data` to find which local-path PV grew. The usual causes are a footage-ingest or dashcam-localize job writing an unsized batch, and Postgres WAL/log growth. Levers: stop the runaway writer job, prune the data it already wrote, and re-run the dashcam-localize sizing so the next batch is bounded. Deleting the redundant `_all` corpus mirror is NOT one — it is not redundant free space, it is the live corpus. The hourly S3 pg_dump is the backstop for Postgres data, not for staying up: at 0 bytes free the database stops accepting writes regardless."
+      summary     = "minipc data volume below 15% free — a full disk stops prod Postgres and the dashcam stream"
+      description = "The NVMe at /var/mnt/data is under 15% free (~300GB of 2TB). When it hits zero, prod Postgres stops accepting WAL writes and the live dashcam corpus mirror stops — the stream and the bot both go down together, which is why this escalates to ntfy rather than Discord alone. Local-path claim sizes are hostPath bookkeeping and enforce nothing, so one runaway writer can consume the whole volume. What to check, in order: `talosctl -e minipc.whereisdana.today -n minipc.whereisdana.today df` for the mount, then `du -xh --max-depth=1 /var/mnt/data` to find which local-path PV grew. The usual causes are a footage-ingest or dashcam-localize job writing an unsized batch, and Postgres WAL/log growth. Levers: stop the runaway writer job, prune the data it already wrote, and re-run the dashcam-localize sizing so the next batch is bounded. Deleting the redundant `_all` corpus mirror is NOT one — it is not redundant free space, it is the live corpus. The hourly S3 pg_dump is the backstop for Postgres data, not for staying up: at 0 bytes free the database stops accepting writes regardless."
     }
     labels = {
       severity = "critical"
@@ -857,6 +859,65 @@ resource "grafana_rule_group" "host_storage" {
         conditions = [{
           type      = "query"
           evaluator = { type = "lt", params = [0.15] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+
+  // The watchdog pod's own verdict: three consecutive reads of /var/mnt/data
+  // answered EIO or an empty mount (cdk8s constructs/t5_watchdog.py). It is
+  // log-only, so this rule is what turns the verdict into a page. Matched on
+  // the path, which leaves the network trigger's log-only line out.
+  rule {
+    name           = "minipc data volume unreadable"
+    for            = "0m"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "minipc /var/mnt/data has been unreadable for a minute"
+      description = "The t5-watchdog pod read /var/mnt/data three times in a row and got an I/O error or an empty mount. Nothing reboots on its own. Check `talosctl -n minipc.whereisdana.today get disks` first. If nvme1n1 (Samsung 9100 PRO) is listed, one `talosctl -n minipc.whereisdana.today reboot` replays the xfs log and remounts it; a reboot does NOT wipe the volume. If it is missing, or the fault returns after that reboot, the drive or its slot is failing: stop rebooting and restore onto another disk (Postgres from the CNPG archive or the hourly S3 pg_dump, the corpus from the NAS)."
+    }
+    labels = {
+      severity = "critical"
+      service  = "storage"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 300
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.loki.uid
+      query_type     = "instant" // Grafana reflects the model's queryType back; see the data volume I/O rule
+      model = jsonencode({
+        refId         = "A"
+        expr          = "sum(count_over_time({cluster=\"adanalife-minipc\", namespace=\"node-watchdog\"} |= \"TRIGGER (/var/mnt/data\" [5m]))"
+        queryType     = "instant"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [0] }
           operator  = { type = "and" }
           query     = { params = ["A"] }
           reducer   = { type = "last", params = [] }
@@ -1152,7 +1213,7 @@ resource "grafana_rule_group" "ups_health" {
         to   = 0
       }
       datasource_uid = data.grafana_data_source.loki.uid
-      query_type     = "instant" // Grafana reflects the model's queryType back; see the T5 rule
+      query_type     = "instant" // Grafana reflects the model's queryType back; see the data volume I/O rule
       // Backtick raw string: a double-quoted LogQL string would process escapes.
       model = jsonencode({
         refId         = "A"
@@ -2079,7 +2140,7 @@ resource "grafana_rule_group" "stream_health" {
         to   = 0
       }
       datasource_uid = data.grafana_data_source.loki.uid
-      query_type     = "instant" // Grafana reflects the model's queryType back; see the T5 rule
+      query_type     = "instant" // Grafana reflects the model's queryType back; see the data volume I/O rule
       model = jsonencode({
         refId         = "A"
         expr          = "sum by (service_platform) (count_over_time({namespace=\"prod-1\", container=\"obs\"} |~ \"Missing reference picture|reference picture missing|mmco: unref|co located POCs\" | label_format service_platform=`{{ regexReplaceAll \"prod-1\\\\.obs-([a-z]+)-.*\" .service_instance_id \"$${1}\" }}` [5m]))"
@@ -4527,7 +4588,7 @@ resource "grafana_rule_group" "batch_health" {
         to   = 0
       }
       datasource_uid = data.grafana_data_source.loki.uid
-      query_type     = "instant" // Grafana reflects the model's queryType back; see the T5 rule
+      query_type     = "instant" // Grafana reflects the model's queryType back; see the data volume I/O rule
       // The line filters are backtick raw strings: a double-quoted LogQL string
       // processes escapes, so `\[` in one is an invalid char escape and the whole
       // rule fails to parse at evaluation time — which surfaces as DatasourceError,
@@ -6000,7 +6061,7 @@ resource "grafana_rule_group" "app_latency" {
     annotations = {
       summary     = "tripbot's Postgres p95 is {{ printf \"%.0f\" (index $values \"A\").Value }} ms over the last 5 min (normal is under 10)"
       link        = local.db_latency_panel_link
-      description = "p95 of db_client_operation_duration_seconds across every operation has sat above 100 ms for 10 minutes. Normal prod is 1–8 ms per operation. The usual cause is the minipc NVMe (20–340 ms per write op when it degrades — cnpg and cilium-operator restart in lockstep when it does), then a lock pile-up or a missing index after a migration. Check the DB latency row on dashboard 12 for which operation moved, then the host-storage alerts and `kubectl -n prod-1-data get pods` for a cnpg restart."
+      description = "p95 of db_client_operation_duration_seconds across every operation has sat above 100 ms for 10 minutes. Normal prod is 1–8 ms per operation. Postgres lives on the data volume (nvme1n1, /var/mnt/data), so check that disk's flush latency and any host-storage alert first, then look for a lock pile-up or a missing index after a migration. If cnpg and cilium-operator restarted in lockstep, that is etcd stalling on the boot disk (nvme0n1) instead. Check the DB latency row on dashboard 12 for which operation moved, then the host-storage alerts and `kubectl -n prod-1-data get pods` for a cnpg restart."
     }
     labels = {
       severity = "warning"
