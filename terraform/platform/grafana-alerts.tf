@@ -6916,6 +6916,86 @@ resource "grafana_rule_group" "guessr_api" {
   }
 }
 
+// D1's free tier allows 5M rows read a day across the account, reset at 00:00
+// UTC. Past it every read is refused until the reset, which takes guessr down:
+// no rounds, no scoring, no boards. Cloudflare's own email arrives at 99%.
+//
+// Every five minutes rather than every one: the count moves slowly.
+resource "grafana_rule_group" "cloudflare_quota" {
+  name             = "cloudflare-quota"
+  folder_uid       = grafana_folder.tripbot.uid
+  interval_seconds = 300
+
+  rule {
+    name      = "Cloudflare: D1 rows read past 60% of the daily limit"
+    for       = "5m"
+    condition = "C"
+    // Just after 00:00 UTC the new day has no reads yet, which is no rows. A
+    // refused token is an HTTP 400 and surfaces through exec_err_state.
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "D1 has read over 3M of today's 5M free rows"
+      description = "The account's D1 databases have read over 60% of the free tier's 5M rows a day. At 5M every read fails until 00:00 UTC and guessr is down with it. Find the query spending them, from api/ in the guessr repo: `npx wrangler d1 insights adanalife-guessr-answers --timePeriod=1d --sort-type=sum --sort-by=reads --limit=5`. A query reading far more rows than it returns wants an index or a cache; a high run count is a poller, such as a Grafana rule or an open console tab."
+    }
+    labels = {
+      severity = "warning"
+      service  = "guessr"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 300
+        to   = 0
+      }
+      datasource_uid = grafana_data_source.cloudflare_analytics.uid
+      // Filtered on the UTC date, not the rule's time range, so the sum starts
+      // over when the limit does. With no dimensions it is one row across every
+      // database, which is how the limit counts.
+      model = jsonencode({
+        refId  = "A"
+        type   = "json"
+        source = "url"
+        format = "table"
+        parser = "backend"
+        url    = "/graphql"
+        url_options = {
+          method            = "POST"
+          body_type         = "raw"
+          body_content_type = "application/json"
+          data = jsonencode({
+            query = "{viewer{accounts(filter:{accountTag:\"${var.cloudflare_account_id}\"}){d1AnalyticsAdaptiveGroups(limit:1,filter:{date:\"$${__to:date:YYYY-MM-DD}\"}){sum{rowsRead}}}}}"
+          })
+        }
+        root_selector = "data.viewer.accounts.0.d1AnalyticsAdaptiveGroups"
+        columns       = [{ selector = "sum.rowsRead", text = "rows_read", type = "number" }]
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [3000000] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+}
+
 // The fleet's own radio (cdk8s/adanalife_k8s/constructs/radio.py). It is the
 // stream's music bed and what the TV app and the console play, so a station off
 // air is silent everywhere at once. tripbot's audio watchdog covers the stream
