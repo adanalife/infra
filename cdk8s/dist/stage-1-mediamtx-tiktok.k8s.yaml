@@ -70,7 +70,10 @@ spec:
         app: mediamtx-tiktok
     spec:
       containers:
-        - image: ghcr.io/adanalife/mirror/mediamtx:1.19.2
+        - env:
+            - name: GOMEMLIMIT
+              value: 400MiB
+          image: ghcr.io/adanalife/mirror/mediamtx:1.19.2
           name: mediamtx-tiktok
           ports:
             - containerPort: 8554

@@ -74,3 +74,14 @@ def test_hls_is_minipc_only():
         objs = _synth(env_name)
         assert "hls: no" in _config(objs)
         assert "hls" not in _svc_ports(objs)
+
+
+@pytest.mark.parametrize("env_name", ["stage-1", "prod-1"])
+def test_go_collects_before_the_memory_limit(env_name):
+    # Without room between the two, an /hls viewer on a high-bitrate clip gets
+    # the relay OOMKilled, and the public stream with it.
+    deploy = next(o for o in _synth(env_name) if o["kind"] == "Deployment")
+    (relay,) = deploy["spec"]["template"]["spec"]["containers"]
+    (soft,) = [e["value"] for e in relay["env"] if e["name"] == "GOMEMLIMIT"]
+    hard = relay["resources"]["limits"]["memory"]
+    assert int(soft.removesuffix("MiB")) <= 0.8 * int(hard.removesuffix("Mi"))

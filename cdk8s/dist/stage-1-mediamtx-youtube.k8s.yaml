@@ -70,7 +70,10 @@ spec:
         app: mediamtx-youtube
     spec:
       containers:
-        - image: ghcr.io/adanalife/mirror/mediamtx:1.19.2
+        - env:
+            - name: GOMEMLIMIT
+              value: 400MiB
+          image: ghcr.io/adanalife/mirror/mediamtx:1.19.2
           name: mediamtx-youtube
           ports:
             - containerPort: 8554
