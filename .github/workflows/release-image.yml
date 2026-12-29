@@ -2,7 +2,9 @@
 # GHCR under the org, then announces the release on Discord. Each image repo's
 # release.yml calls this on its `v*` tag (or with an explicit `tag`).
 #
-# Pushed tags: X.Y.Z, vX.Y, vX and latest. The floating :main image is
+# Pushed tags: X.Y.Z, plus vX.Y, vX and latest when this is the newest
+# release in that series, so a re-run of an older tag moves none of them back.
+# The floating :main image is
 # image.yml's; both share the image's registry layer cache, so a release
 # reuses the layers the last main merge built.
 #
@@ -76,6 +78,25 @@ jobs:
           ref: ${{ steps.tag.outputs.tag }}
           persist-credentials: false
 
+      # A floating tag follows the newest version in its series, not the last
+      # run to finish. A lookup that fails leaves every floating tag on, which
+      # is right for the ordinary case of a release that was just cut.
+      - name: Pick the floating tags
+        id: floating
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" --jq '.[].ref' | sed 's|^refs/tags/||' || true)
+          version="${TAG#v}"
+          newest() { printf '%s\n' "$tags" | { grep -E "^v$1[0-9]+(\.[0-9]+)*$" || true; } | sort -V | tail -n 1; }
+          leads() { if [ "$(printf '%s\n' "$(newest "$1")" "$TAG" | sort -V | tail -n 1)" = "$TAG" ]; then echo true; else echo false; fi; }
+          {
+            echo "latest=$(leads '')"
+            echo "major=$(leads "${version%%.*}\.")"
+            echo "minor=$(leads "${version%.*}\.")"
+          } >> "$GITHUB_OUTPUT"
+
       # The commit the image is built from. `github.sha` is the ref the run was
       # dispatched on, which for a re-build by `tag` input is not the tag's.
       - name: Resolve the tag's commit
@@ -98,11 +119,11 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ghcr.io/adanalife/${{ inputs.image }}
-          flavor: latest=true
+          flavor: latest=${{ steps.floating.outputs.latest }}
           tags: |
             type=semver,pattern={{version}},value=${{ steps.tag.outputs.tag }}
-            type=semver,pattern=v{{major}}.{{minor}},value=${{ steps.tag.outputs.tag }}
-            type=semver,pattern=v{{major}},value=${{ steps.tag.outputs.tag }}
+            type=semver,pattern=v{{major}}.{{minor}},value=${{ steps.tag.outputs.tag }},enable=${{ steps.floating.outputs.minor }}
+            type=semver,pattern=v{{major}},value=${{ steps.tag.outputs.tag }},enable=${{ steps.floating.outputs.major }}
 
       - name: Build & push
         uses: docker/build-push-action@v7
