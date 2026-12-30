@@ -4,8 +4,11 @@
     "platform_gateway_build_info",
     "platform_gateway_chat_connected",
     "platform_gateway_chat_sent_total",
+    "platform_gateway_chat_unread_dropped_total",
+    "platform_gateway_followers",
     "platform_gateway_helix_ratelimit_limit",
     "platform_gateway_helix_ratelimit_remaining",
+    "platform_gateway_inbound_poll_interval_seconds",
     "platform_gateway_metadata_drift",
     "platform_gateway_platform_enabled",
     "platform_gateway_request_duration_seconds_bucket",
@@ -13,7 +16,9 @@
     "platform_gateway_request_duration_seconds_sum",
     "platform_gateway_requests_total",
     "platform_gateway_sentry_events_dropped_total",
+    "platform_gateway_token_store_reachable",
     "platform_gateway_up",
-    "platform_gateway_upstream_errors_total"
+    "platform_gateway_upstream_errors_total",
+    "platform_gateway_viewers"
   ]
 }
