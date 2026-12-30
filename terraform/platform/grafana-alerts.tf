@@ -4322,6 +4322,110 @@ resource "grafana_rule_group" "gateway_health" {
       })
     }
   }
+  rule {
+    name           = "Gateway: token store unreachable, serving remembered credentials"
+    for            = "10m"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "A prod gateway cannot reach Postgres and is answering from the credentials it last read"
+      description = "platform_gateway_token_store_reachable has been 0 for 10m on {{ $labels.job }} — its readiness probe's ping of the token store is failing. The pod stays Ready and keeps serving on purpose: chat send and reads go on from the tokens held in memory. What has stopped is everything that writes — token refreshes and consents — so the clock is the access token's lifetime (about four hours for Twitch, one for YouTube), after which that platform's calls start answering 401. Check the Postgres cluster first (pg-rw in prod-1-data); if it is healthy, look at the gateway's own path to it (DNS, NetworkPolicy, the pool's connection errors in the pod log). A gateway restarted while the store is down comes up with nothing remembered. no_data is OK: an instance on the offline adapter has no store to ping."
+    }
+    labels = {
+      severity = "warning"
+      service  = "gateway"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 900
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "min by (job) (platform_gateway_token_store_reachable{namespace=\"prod-1\"})"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "lt", params = [1] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
+  rule {
+    name           = "Gateway: inbound chat dropped unread"
+    for            = "0m"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "Error"
+
+    annotations = {
+      summary     = "A prod gateway trimmed chat from its buffer before tripbot read it"
+      description = "platform_gateway_chat_unread_dropped_total rose on {{ $labels.job }} ({{ $labels.platform }}) — the gateway's inbound buffer filled and its oldest messages were discarded before the consumer's cursor reached them, so those chat lines and any commands in them never reached tripbot. The buffer only fills when the consumer stops polling or falls far behind: check that platform's tripbot pod (restarting? blocked?) and tripbot_gateway_up, then the gateway's request rate for op=inbound_chat. The expression subtracts the value 15m ago and treats a missing one as zero, because the series does not exist until the first drop and increase() reads a newborn counter as no change. no_data is OK for the same reason: a gateway that has dropped nothing exports no series."
+    }
+    labels = {
+      severity = "warning"
+      service  = "gateway"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 900
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "sum by (job, platform) (platform_gateway_chat_unread_dropped_total{namespace=\"prod-1\"} - (platform_gateway_chat_unread_dropped_total{namespace=\"prod-1\"} offset 15m or platform_gateway_chat_unread_dropped_total{namespace=\"prod-1\"} * 0))"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [0] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
 }
 
 // Batch health — the scheduled work that keeps a *future* promise, where the
