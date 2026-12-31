@@ -23,4 +23,5 @@ jobs:
       terraform: true
       setup: |
         curl -fsSL -o /tmp/tflint.zip https://github.com/terraform-linters/tflint/releases/download/v0.66.0/tflint_linux_amd64.zip
+        echo '22be11cadc25cd02401e94c0ccc91aa63467debb8485c2a755d98f4c0a9d1e2e  /tmp/tflint.zip' | sha256sum -c -
         sudo unzip -o /tmp/tflint.zip -d /usr/local/bin
