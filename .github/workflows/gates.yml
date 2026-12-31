@@ -305,6 +305,12 @@ jobs:
           missing=0
           grep -rhoE "${KEY}=\"[^\"]+\"" cdk8s/ --include='*.py' | cut -d'"' -f2 | sort -u \
             > "${RUNNER_TEMP}/pinned-tags"
+          # No pin found is a renamed key or a reshaped config, not a pass:
+          # the loop below would check nothing and exit 0.
+          if [ ! -s "${RUNNER_TEMP}/pinned-tags" ]; then
+            echo "::error::no ${KEY}=\"…\" pin found in cdk8s/, so no tag of ghcr.io/${IMAGE} was checked"
+            exit 1
+          fi
           while read -r tag; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' -I \
               -H "Authorization: Bearer ${bearer}" \
