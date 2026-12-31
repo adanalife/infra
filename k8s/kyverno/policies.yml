@@ -208,3 +208,47 @@ spec:
         Application ignores (runtime-owned Deployment replicas). Copy the
         Application's spec.syncPolicy.syncOptions onto
         operation.sync.syncOptions.
+---
+# The console's pipeline page says what a run does in one sentence, read off
+# the run's `video-pipeline/about` annotation. A Workflow written by hand
+# carries only what its author gave it, and with no sentence its card is a
+# bare name beside the batches. A Workflow submitted from a WorkflowTemplate
+# (`spec.workflowTemplateRef`) is left alone: the console's rulings, a
+# batch's children and every `task` submit are that shape.
+#
+# CREATE only: the workflow controller rewrites a running Workflow many times
+# a minute, and the annotation is settled when the run is submitted. The
+# background scan still reports a stored one.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: stage-pipeline-workflow-says-what-it-does
+spec:
+  validationActions: [Audit]
+  failurePolicy: Ignore
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [argoproj.io]
+        apiVersions: [v1alpha1]
+        operations: [CREATE]
+        resources: [workflows]
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values: [stage-1]
+    objectSelector:
+      matchLabels:
+        app.kubernetes.io/name: video-pipeline
+  matchConditions:
+    - name: written-by-hand
+      expression: "!has(object.spec.workflowTemplateRef)"
+  validations:
+    - expression: >-
+        has(object.metadata.annotations) &&
+        'video-pipeline/about' in object.metadata.annotations &&
+        object.metadata.annotations['video-pipeline/about'] != ''
+      message: >-
+        A video-pipeline Workflow written by hand needs a
+        `video-pipeline/about` annotation: one sentence on what this run
+        does, shown on its card on the console's pipeline page.
