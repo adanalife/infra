@@ -1273,6 +1273,72 @@ resource "grafana_rule_group" "host_lifecycle" {
       })
     }
   }
+
+  // Memory, the node's other finite thing. One box runs prod, stage and the CI
+  // runners, with no swap, so a node short of memory answers with the kernel
+  // OOM killer or a kubelet eviction — and which pod pays is not ours to pick.
+  //
+  // MemAvailable over MemTotal rather than "used": available counts page cache
+  // the kernel can give back, which is the number an OOM decision turns on.
+  // `min()` because two scrape jobs carry the same node's series. 10% for 15m
+  // sits just under the worst 15 minutes of December 2026 (10.7% available),
+  // so it stays quiet through a CI burst and fires on anything worse.
+  //
+  // node_memory_* is otherwise local-VictoriaMetrics-only; the two series this
+  // reads are allowlisted into the cloud destination explicitly
+  // (k8s/monitoring/prod-1/values.yml).
+  rule {
+    name           = "minipc short of memory (below 10% available)"
+    for            = "15m"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "OK"
+
+    annotations = {
+      summary     = "minipc has had under 10% of its memory available for 15m"
+      description = "Available memory on the mini-PC has been under 10% of total (about 3.3 GB of 33) for 15 minutes. The node has no swap: the next thing that grows gets OOM-killed or evicted, and prod, stage and the CI runners all share this one box. Find what grew with `kubectl --context admin@adanalife-minipc top pods -A --sort-by=memory`, and read the memory panels on the Node Exporter Full dashboard for when it started (the full series is in the VictoriaMetrics datasource). The usual tenants at the top are kube-apiserver, the prod cv-responder, an ARC runner mid-job and the OBS pods. Levers: let a CI pile-up drain, stop a runaway batch job, park a stage workload. A pod that climbs steadily over days is a leak, and that pod's memory limit is the fix."
+    }
+    labels = {
+      severity = "warning"
+      service  = "host"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 600
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "min(node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "lt", params = [0.10] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
 }
 
 # UPS health — the Synology is the NUT *server* and the mini-PC only a client,
