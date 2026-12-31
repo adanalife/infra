@@ -68,7 +68,6 @@ _IMAGE = "ghcr.io/cloudnative-pg/postgresql:18.6-202608240816-standard-bookworm"
 _DB_NAME = "tripbot"
 _DB_OWNER = "tripbot"
 
-# SSM parameter paths (terraform-owned; see terraform/*/postgres-wal.tf).
 TABLE_STATS_CONFIGMAP = "pg-table-stats"
 # The operator's own query set. Its webhook adds this entry to any Cluster that
 # lacks it, and the list is compared whole, so the Cluster names it first.
@@ -118,6 +117,8 @@ pg_stat_user_tables:
         description: "Estimated number of live rows"
 """
 
+# SSM parameter paths, terraform-owned: the credentials in each env's
+# secrets.tf, the WAL keys in modules/env-base/postgres-wal.tf.
 _CREDS_SM = "/k8s/postgres/credentials"
 _WAL_SM = "/k8s/postgres/wal-s3-credentials"
 
