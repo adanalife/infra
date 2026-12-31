@@ -74,7 +74,12 @@ def test_alert_pages_on_exactly_the_paging_groups():
     ).read_text()
     m = re.search(r'gatus_results_endpoint_success\{[^}]*group=~\\"([^\\]+)\\"', tf)
     assert m, "gatus-health rule lost its group filter"
-    assert set(m.group(1).split("|")) == set(PAGING_GROUPS)
+    # domains checks hourly and pages from its own arm, over three checks.
+    assert (
+        r"max_over_time(gatus_results_endpoint_success{namespace=\"gatus\", group=\"domains\"}[3h])"
+        in tf
+    )
+    assert set(m.group(1).split("|")) | {"domains"} == set(PAGING_GROUPS)
 
 
 def test_every_endpoint_group_is_known():
