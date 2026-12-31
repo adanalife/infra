@@ -286,26 +286,21 @@ spec:
         barmanObjectName: pg-store
         serverName: pg-stage-1-v1
   bootstrap:
-    initdb:
+    recovery:
+      source: pg-archive
       database: tripbot
       owner: tripbot
       secret:
         name: pg-app-creds
-      import:
-        type: microservice
-        databases:
-          - tripbot
-        source:
-          externalCluster: legacy
   externalClusters:
-    - name: legacy
-      connectionParameters:
-        host: postgres
-        user: tripbot
-        dbname: tripbot
-      password:
-        name: pg-app-creds
-        key: password
+    - name: pg-archive
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        enabled: true
+        isWALArchiver: false
+        parameters:
+          barmanObjectName: pg-store
+          serverName: pg-stage-1-v1
 ---
 apiVersion: postgresql.cnpg.io/v1
 kind: ScheduledBackup
