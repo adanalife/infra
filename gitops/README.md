@@ -231,7 +231,7 @@ merged `dist/` describes the state you want *before* turning Argo back on.
 
 The git-declarable platform charts (ESO, cert-manager, node-exporter,
 victoria-metrics, k8s-monitoring, tailscale-operator, NATS, CNPG, ARC,
-metrics-server, Kyverno) are authored as **Argo Applications with
+metrics-server, Kyverno, Policy Reporter) are authored as **Argo Applications with
 a multi-source Helm source** — the upstream chart (version-pinned) + the in-repo
 `k8s/<component>/values.yml` via a `$values` ref. Argo runs `helm template`
 in-cluster, so **no rendered charts land in git** — only the small Application

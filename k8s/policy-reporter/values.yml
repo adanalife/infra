@@ -1,0 +1,50 @@
+# Policy Reporter — the UI over Kyverno's PolicyReports, which are otherwise
+# `kubectl get polr -A` and jq. Chart version pinned in
+# cdk8s/platform-charts/Chart.yaml; delivered by the `policy-reporter` Argo
+# Application (dist/platform-argo.k8s.yaml).
+#
+# Read-only: it watches the reports the Kyverno reports controller writes
+# (k8s/kyverno/policies.yml says what they hold) and serves them. It takes no
+# part in admission, so it being down changes nothing about what is admitted.
+#
+# Its own /metrics stays off (the chart default). The Kyverno controllers
+# already export per-policy results (k8s/kyverno/values.yml), and a second
+# count of the same reports, labeled per resource, is series nothing reads.
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 128Mi
+
+ui:
+  enabled: true
+  resources:
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
+extraManifests:
+  # Tailnet UI at policy-reporter-prod.<tailnet>.ts.net, served by the shared HA
+  # proxy fleet (k8s/tailscale-operator/proxygroup.yml). Tailnet only: the UI
+  # has no login of its own, so the tailnet is who may read it.
+  # The chart renders each entry through `tpl`, so an entry is a string.
+  - |
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: policy-reporter-ui-tailscale
+      annotations:
+        tailscale.com/proxy-group: ingress-proxies
+    spec:
+      ingressClassName: tailscale
+      defaultBackend:
+        service:
+          name: policy-reporter-ui
+          port:
+            number: 8080
+      tls:
+        - hosts:
+            - policy-reporter-prod
