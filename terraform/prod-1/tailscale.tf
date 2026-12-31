@@ -225,6 +225,13 @@ resource "aws_ssm_parameter" "tailscale_node_authkey" {
   value       = tailscale_tailnet_key.node.key
 }
 
+# The apply that replaces the join key says so in "Changes to Outputs", with the
+# step that has to follow it: the sealed patch keeps the old key until re-sealed.
+output "tailscale_node_key_reseal" {
+  description = "Changes only when the Talos node's join key is replaced; the value names the re-seal that must follow."
+  value       = "join key valid until ${tailscale_tailnet_key.node.expires_at}. If this line changed, the sealed machine-config patch holds the old key: pull the new one from SSM into talos/adanalife-minipc/tailscale.patch.yaml, then `task talos:minipc:secrets:encrypt` and commit."
+}
+
 # CI read/lifecycle on all three parameters rides the account-wide SSM
 # statements in secrets.tf's ci_terraform_secrets_read — no per-file grant
 # needed (the SM-era inline policy this file carried is gone with SM).
