@@ -5479,7 +5479,7 @@ resource "grafana_rule_group" "burrito_health" {
   }
 }
 
-# Argo CD health — an Application that has sat OutOfSync for a day. Many of
+# Argo CD health — an Application that has not read Synced for a day. Many of
 # the Applications on the minipc Argo are manual-sync (the data and supporting
 # units, the prod obs holdouts, and most of the platform charts), so a
 # merged, CI-green change to one of them stays undelivered until someone clicks
@@ -5488,10 +5488,14 @@ resource "grafana_rule_group" "burrito_health" {
 # app that cannot converge lands here too, which is the other reason nothing is
 # excluded.
 #
+# The match is "not Synced" rather than OutOfSync: an app Argo cannot compare
+# reads Unknown (a ComparisonError), and that app receives nothing merged
+# either, with no diff to show for it.
+#
 # A day rather than minutes because a manual-sync change waiting for its apply
 # is normal for hours; this is the "it has been forgotten" signal, not the
-# "a sync is pending" one. Grouped by name only, so a health_status flip on the
-# same app does not reset the pending clock.
+# "a sync is pending" one. Grouped by name only, so a health_status flip, or a
+# move between OutOfSync and Unknown, on the same app does not reset the clock.
 #
 # argocd_app_info reaches the cloud only because the keep-regex in
 # k8s/monitoring/prod-1/values.yml names it, and is scraped only because
@@ -5509,8 +5513,8 @@ resource "grafana_rule_group" "argocd_health" {
     exec_err_state = "Alerting"
 
     annotations = {
-      summary     = "Argo CD app {{ $labels.name }} has been OutOfSync for 24h — a merged change is not live"
-      description = "argocd_app_info{name=\"{{ $labels.name }}\", sync_status=\"OutOfSync\"} has held for 24h: what git declares for this Application differs from what runs in the cluster. On a manual-sync app (no `automated` block) this is a merged change nobody synced — read the diff with `argocd app diff {{ $labels.name }} --core` (or the UI at https://argocd-prod.tail020deb.ts.net/applications/{{ $labels.name }}), then sync it. On an autosynced app it is a sync that keeps failing or a benign diff that wants an ignoreDifferences entry so OutOfSync keeps meaning real drift. no_data is OK: the series is absent until the application controller is scraped, and a controller restart resets the 24h clock rather than firing."
+      summary     = "Argo CD app {{ $labels.name }} has not been Synced for 24h — a merged change is not live, or Argo cannot compare the app"
+      description = "argocd_app_info{name=\"{{ $labels.name }}\"} has read a sync_status other than Synced for 24h. Unknown means Argo could not compare the app at all (a ComparisonError: a repo path, manifest or CRD it cannot render) — read the condition with `argocd app get {{ $labels.name }} --core` and fix that first, since nothing merged reaches the app until it clears. OutOfSync means what git declares for this Application differs from what runs in the cluster. On a manual-sync app (no `automated` block) this is a merged change nobody synced — read the diff with `argocd app diff {{ $labels.name }} --core` (or the UI at https://argocd-prod.tail020deb.ts.net/applications/{{ $labels.name }}), then sync it. On an autosynced app it is a sync that keeps failing or a benign diff that wants an ignoreDifferences entry so OutOfSync keeps meaning real drift. no_data is OK: the series is absent until the application controller is scraped, and a controller restart resets the 24h clock rather than firing."
     }
     labels = {
       severity = "warning"
@@ -5526,7 +5530,7 @@ resource "grafana_rule_group" "argocd_health" {
       datasource_uid = data.grafana_data_source.prometheus.uid
       model = jsonencode({
         refId         = "A"
-        expr          = "max by (name) (argocd_app_info{sync_status=\"OutOfSync\"})"
+        expr          = "max by (name) (argocd_app_info{sync_status!=\"Synced\"})"
         instant       = true
         intervalMs    = 60000
         maxDataPoints = 43200
