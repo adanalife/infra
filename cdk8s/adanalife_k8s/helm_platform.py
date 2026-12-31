@@ -60,6 +60,7 @@ REPOS = {
     "burrito": "ghcr.io/padok-team/charts",
     "actions-runner": "ghcr.io/actions/actions-runner-controller-charts",
     "kyverno": "https://kyverno.github.io/kyverno",
+    "policy-reporter": "https://kyverno.github.io/policy-reporter",
 }
 
 # --- Version pins: platform-charts/Chart.yaml, keyed by chart name. They live
@@ -295,6 +296,18 @@ def cluster_components(
                 "kyverno",
                 value_files=("kyverno/values.yml",),
                 manifests="kyverno/policies.yml",
+            )
+        )
+        # Policy Reporter — the read-only UI over the PolicyReports Kyverno
+        # writes (see k8s/policy-reporter/values.yml), on the tailnet.
+        components.append(
+            HelmComponent(
+                "policy-reporter",
+                "policy-reporter",
+                "policy-reporter",
+                "policy-reporter",
+                "policy-reporter",
+                value_files=("policy-reporter/values.yml",),
             )
         )
 

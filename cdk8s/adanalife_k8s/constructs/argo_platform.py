@@ -11,7 +11,8 @@ committed + golden-gated like the app units).
 
 Scope (minipc only — development is on the k3d cluster, with its own Argo):
   * cluster-scoped releases (ESO, cert-manager, node-exporter, victoria-metrics,
-    k8s-monitoring, tailscale-operator, kyverno) — installed once; values from prod-1
+    k8s-monitoring, tailscale-operator, kyverno, policy-reporter) — installed once;
+    values from prod-1
     (stage rides prod's cluster-scoped platform).
   * per-env releases (NATS) — one Application per env namespace, for prod-1 + stage-1.
   * the `gitops` root Application, which tracks the Argo config dist files
