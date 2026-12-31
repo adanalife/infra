@@ -40,6 +40,7 @@ jobs:
         docker.io/python:3.14-slim-trixie ghcr.io/adanalife/mirror/python:3.14-slim-trixie
         docker.io/rust:1.97-trixie ghcr.io/adanalife/mirror/rust:1.97-trixie
         docker.io/debian:trixie-slim ghcr.io/adanalife/mirror/debian:trixie-slim
+        docker.io/debian:forky-slim ghcr.io/adanalife/mirror/debian:forky-slim
         docker.io/bluenviron/mediamtx:1.19.2 ghcr.io/adanalife/mirror/mediamtx:1.19.2
     secrets:
       DISCORD_WEBHOOK_ALERTS: ${{ secrets.DISCORD_WEBHOOK_ALERTS }}
