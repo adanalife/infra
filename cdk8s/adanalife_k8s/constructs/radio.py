@@ -58,7 +58,7 @@ from adanalife_k8s.naming import (
 # mirror-base-images.yml pair if a pull ever hits the Hub rate limit.
 # Pinned to 2.4.4 on purpose: 2.5.0 keeps ~1.8 kB of heap for every metadata
 # update a source sends (1,000 `updinfo` calls on one mount: +1.8 MiB on 2.5.0,
-# flat on 2.4.4), which is a track change on five mounts all day, until the
+# flat on 2.4.4), which is a track change on every mount all day, until the
 # container reaches its memory limit and every mount drops. Re-run that count
 # against a newer release before moving off 2.4.4.
 ICECAST_IMAGE = "ghcr.io/libretime/icecast:2.4.4-alpine"
