@@ -1047,7 +1047,7 @@ resource "grafana_rule_group" "host_storage" {
 // rather than as one event with one cause. Reading `kubectl get pod` restart
 // counts by hand was the only way to see it.
 //
-// Both rules read node_boot_time_seconds, which is allowlisted into the cloud
+// The two reboot rules read node_boot_time_seconds, which is allowlisted into the cloud
 // destination for exactly this (k8s/monitoring/prod-1/values.yml) — node_* is
 // otherwise local-VictoriaMetrics-only.
 //
@@ -5071,7 +5071,7 @@ resource "grafana_rule_group" "postgres_up" {
 }
 
 # Burrito health — the terraform drift-detection loop watching itself. Burrito
-# plans all four remote-state workspaces hourly and is the only thing that
+# plans every remote-state workspace hourly and is the only thing that
 # reports drift between applies, so a Burrito that has quietly stopped working
 # reads exactly like "no drift anywhere" — the failure this group exists for.
 #
