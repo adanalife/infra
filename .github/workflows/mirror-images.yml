@@ -40,6 +40,25 @@ jobs:
       - uses: imjasonh/setup-crane@v0.7
         with:
           version: v0.21.7
+      # A mirror tag is trusted by every build that names it, so a pair may
+      # only write the tag its source spells: docker.io/<path>/<name>:<tag>
+      # lands on ghcr.io/adanalife/mirror/<name>:<tag> and nowhere else.
+      # Every pair is checked before the first copy.
+      - name: Refuse a pair that is not a mirror
+        env:
+          IMAGES: ${{ inputs.images }}
+        run: |
+          set -euo pipefail
+          bad=0
+          while read -r src dst; do
+            [ -z "${src}" ] && continue
+            want="ghcr.io/adanalife/mirror/${src##*/}"
+            if [[ "${src}" != docker.io/*:* || "${dst}" != "${want}" ]]; then
+              echo "::error::'${src} ${dst}' is not a mirror pair: a docker.io source goes to ${want}"
+              bad=1
+            fi
+          done <<< "${IMAGES}"
+          exit "${bad}"
       # crane copies the manifest registry-to-registry; it reads the
       # docker-config auth the login step wrote.
       - name: Copy images Hub -> GHCR
