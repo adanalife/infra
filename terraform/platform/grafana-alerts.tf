@@ -5347,6 +5347,70 @@ resource "grafana_rule_group" "burrito_health" {
       })
     }
   }
+
+  # How hard the plan loop is working, which the rules above cannot say: they
+  # tell a stuck layer from a healthy one, not one slow retry from a loop that
+  # starts a new pod every few seconds. Each pod is etcd writes on a node whose
+  # disk is the bottleneck, so the count is the load.
+  #
+  # Distinct pods seen in the namespace over an hour, from kube_pod_info (on
+  # the cloud keep-list already). Counting over the hour catches a failed pod
+  # that was collected before anyone looked. The steady reading is 30: the 25
+  # finished pods Burrito keeps, plus one new plan per layer. December 2026's
+  # p99 was 36 and its peak 51, so 60 is about 35 new pods in an hour against
+  # the usual five, and 30m of it is a loop rather than a burst of pushes.
+  rule {
+    name           = "Burrito is starting plan pods far faster than usual"
+    for            = "30m"
+    condition      = "C"
+    no_data_state  = "OK"
+    exec_err_state = "OK"
+
+    annotations = {
+      summary     = "Over 60 Burrito pods seen in the last hour, for 30m (30 is normal)"
+      description = "More than 60 distinct pods have run in the burrito namespace in the last hour, and that has held for 30 minutes. The normal reading is 30: the 25 finished pods Burrito keeps plus five new plans an hour, so this is about 35 new pods in an hour. Each pod is a burst of etcd writes, and a retry loop here has stalled the control plane before. See which layer is looping with `kubectl --context admin@adanalife-minipc -n burrito get pods --sort-by=.metadata.creationTimestamp | tail -20` and read the newest pod's log for why its plan fails. If several terraform pull requests were just pushed, this may be their plans, and it clears by itself."
+    }
+    labels = {
+      severity = "warning"
+      service  = "burrito"
+    }
+
+    data {
+      ref_id = "A"
+      relative_time_range {
+        from = 3600
+        to   = 0
+      }
+      datasource_uid = data.grafana_data_source.prometheus.uid
+      model = jsonencode({
+        refId         = "A"
+        expr          = "count(count_over_time(kube_pod_info{namespace=\"burrito\"}[1h]))"
+        instant       = true
+        intervalMs    = 60000
+        maxDataPoints = 43200
+      })
+    }
+    data {
+      ref_id         = "C"
+      datasource_uid = "__expr__"
+      relative_time_range {
+        from = 0
+        to   = 0
+      }
+      model = jsonencode({
+        refId      = "C"
+        type       = "threshold"
+        expression = "A"
+        conditions = [{
+          type      = "query"
+          evaluator = { type = "gt", params = [60] }
+          operator  = { type = "and" }
+          query     = { params = ["A"] }
+          reducer   = { type = "last", params = [] }
+        }]
+      })
+    }
+  }
 }
 
 # Argo CD health — an Application that has sat OutOfSync for a day. Many of
