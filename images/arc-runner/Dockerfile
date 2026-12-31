@@ -36,6 +36,16 @@ RUN install -d -m 0755 /etc/apt/keyrings \
  && chmod 0644 /etc/apt/keyrings/githubcli-archive-keyring.gpg \
  && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
       > /etc/apt/sources.list.d/github-cli.list \
+ # Postgres ships from PGDG so the major matches the CNPG clusters (18) on
+ # whatever Ubuntu the upstream image is built from.
+ && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+      -o /etc/apt/keyrings/pgdg.asc \
+ && echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo "$VERSION_CODENAME")-pgdg main" \
+      > /etc/apt/sources.list.d/pgdg.list \
+ # The package would otherwise initdb a root-owned `main` cluster nothing here
+ # uses; a job makes its own (see below).
+ && install -d /etc/postgresql-common \
+ && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf \
  && apt-get update -q \
  && apt-get install -y -q --no-install-recommends \
       gh \
@@ -60,7 +70,17 @@ RUN install -d -m 0755 /etc/apt/keyrings \
       pkg-config \
       tzdata \
       zlib1g-dev \
+      # A database for the jobs whose tests need a real one (platform-gateway's
+      # stores), since the pool has no service containers. No server runs in
+      # the image: a job runs `initdb` + `pg_ctl start` under $RUNNER_TEMP as
+      # the runner user, and the cluster goes with the pod. pgvector because
+      # video-pipeline's schema needs the extension.
+      postgresql-18 \
+      postgresql-18-pgvector \
  && rm -rf /var/lib/apt/lists/*
+
+# Debian keeps the server binaries (initdb, pg_ctl) off PATH.
+ENV PATH="/usr/lib/postgresql/18/bin:${PATH}"
 
 # Single static binaries, installed system-wide so the matching setup action
 # finds one already on PATH instead of downloading it. The actions stay in the
@@ -71,6 +91,6 @@ RUN install -d -m 0755 /etc/apt/keyrings \
 RUN curl -fsSL https://mise.run | MISE_INSTALL_PATH=/usr/local/bin/mise sh \
  && curl -LsSf https://astral.sh/uv/install.sh | UV_INSTALL_DIR=/usr/local/bin sh \
  && curl -fsSL https://taskfile.dev/install.sh | sh -s -- -d -b /usr/local/bin \
- && gh --version && mise --version && uv --version && task --version
+ && gh --version && mise --version && uv --version && task --version && initdb --version
 
 USER runner
