@@ -7200,6 +7200,9 @@ resource "grafana_rule_group" "radio_health" {
 //
 // gatus_results_endpoint_success is allowlisted into the cloud for this rule
 // (k8s/monitoring/prod-1/values.yml). `for = 5m` is five failed 60s checks.
+// The domains group checks hourly, so one refused WHOIS lookup would hold a 0
+// for the hour; its arm reads the best result of the last 3h and fires only
+// when three checks in a row failed.
 resource "grafana_rule_group" "gatus_health" {
   name             = "gatus-health"
   folder_uid       = grafana_folder.tripbot.uid
@@ -7213,8 +7216,8 @@ resource "grafana_rule_group" "gatus_health" {
     exec_err_state = "Error"
 
     annotations = {
-      summary     = "Gatus: {{ $labels.group }}/{{ $labels.name }}{{ $labels.deployment }} failing for 5m"
-      description = "Either a Gatus endpoint has failed its conditions for 5 minutes, or the gatus Deployment has no available pod. The dashboard at https://gatus.prod.whereisdana.today (LAN or tailnet) shows which condition failed: [CONNECTED] for the data group (postgres, nats), [STATUS]/[BODY] for the apps, and [CERTIFICATE_EXPIRATION] > 336h on the lan-ingress hosts, where a cert under 14 days means cert-manager's renewal is stuck (`kubectl get certificate -A`); the dns group, where *.whereisdana.today no longer resolves to the minipc's LAN address (external-dns or Route53); and the domains group, where a registration under 30 days from expiry means auto-renew failed. Check the upstream group on the same dashboard before digging in: a red Twitch ingest, GHCR or internet check points away from the cluster. For the pod arm, start with `kubectl --context admin@adanalife-minipc -n gatus get pod`; the gatus Argo Application is synced by hand."
+      summary     = "Gatus: {{ $labels.group }}/{{ $labels.name }}{{ $labels.deployment }} failing"
+      description = "Either a Gatus endpoint has failed its conditions for 5 minutes (a domain's hourly expiry check: three in a row), or the gatus Deployment has no available pod. The dashboard at https://gatus.prod.whereisdana.today (LAN or tailnet) shows which condition failed: [CONNECTED] for the data group (postgres, nats), [STATUS]/[BODY] for the apps, and [CERTIFICATE_EXPIRATION] > 336h on the lan-ingress hosts, where a cert under 14 days means cert-manager's renewal is stuck (`kubectl get certificate -A`); the dns group, where *.whereisdana.today no longer resolves to the minipc's LAN address (external-dns or Route53); and the domains group, where a registration under 30 days from expiry means auto-renew failed. Check the upstream group on the same dashboard before digging in: a red Twitch ingest, GHCR or internet check points away from the cluster. For the pod arm, start with `kubectl --context admin@adanalife-minipc -n gatus get pod`; the gatus Argo Application is synced by hand."
     }
     labels = {
       severity = "warning"
@@ -7230,7 +7233,7 @@ resource "grafana_rule_group" "gatus_health" {
       datasource_uid = data.grafana_data_source.prometheus.uid
       model = jsonencode({
         refId         = "A"
-        expr          = "(1 - max by (group, name) (gatus_results_endpoint_success{namespace=\"gatus\", group=~\"data|apps|lan-ingress|dns|domains\"})) or (max by (deployment) (kube_deployment_status_replicas_available{namespace=\"gatus\", deployment=\"gatus\"}) == bool 0)"
+        expr          = "(1 - max by (group, name) (gatus_results_endpoint_success{namespace=\"gatus\", group=~\"data|apps|lan-ingress|dns\"})) or (1 - max by (group, name) (max_over_time(gatus_results_endpoint_success{namespace=\"gatus\", group=\"domains\"}[3h]))) or (max by (deployment) (kube_deployment_status_replicas_available{namespace=\"gatus\", deployment=\"gatus\"}) == bool 0)"
         instant       = true
         intervalMs    = 60000
         maxDataPoints = 43200
