@@ -76,7 +76,7 @@
       "title": "About this dashboard",
       "gridPos": {
         "x": 0,
-        "y": 46,
+        "y": 61,
         "w": 24,
         "h": 4
       },
@@ -580,7 +580,7 @@
       },
       "gridPos": {
         "x": 0,
-        "y": 50,
+        "y": 65,
         "w": 24,
         "h": 10
       },
@@ -986,7 +986,7 @@
       "collapsed": true,
       "gridPos": {
         "x": 0,
-        "y": 60,
+        "y": 75,
         "w": 24,
         "h": 1
       },
@@ -1001,7 +1001,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 61,
+            "y": 76,
             "w": 12,
             "h": 8
           },
@@ -1034,7 +1034,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 61,
+            "y": 76,
             "w": 12,
             "h": 8
           },
@@ -1067,7 +1067,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 69,
+            "y": 84,
             "w": 24,
             "h": 8
           },
@@ -1109,7 +1109,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 77,
+            "y": 92,
             "w": 12,
             "h": 8
           },
@@ -1142,7 +1142,7 @@
           },
           "gridPos": {
             "x": 12,
-            "y": 77,
+            "y": 92,
             "w": 12,
             "h": 8
           },
@@ -1175,7 +1175,7 @@
           },
           "gridPos": {
             "x": 0,
-            "y": 85,
+            "y": 100,
             "w": 24,
             "h": 8
           },
@@ -1199,6 +1199,305 @@
           }
         }
       ]
+    },
+    {
+      "id": 103,
+      "type": "row",
+      "title": "Audience (all platforms — not $platform-scoped)",
+      "gridPos": {
+        "x": 0,
+        "y": 46,
+        "w": 24,
+        "h": 1
+      }
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Concurrent viewers",
+      "description": "People watching the live broadcast, read from the platform once a minute. 0 while the channel is offline; the series disappears after three failed reads in a row, so a gap means the gateway could not ask, not that nobody was watching. TikTok's number comes off the chat socket, so it reads 0 unless chat is being read during a LIVE.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 47,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (platform) (platform_gateway_viewers{cluster=~\"$cluster\", namespace=~\"$deployment_environment\"})",
+          "legendFormat": "{{platform}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Chatters",
+      "description": "Accounts connected to chat, read every five minutes. A failed read keeps the last value. Only platforms that publish a chatter list have a series (Twitch).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 47,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (platform) (platform_gateway_chatters{cluster=~\"$cluster\", namespace=~\"$deployment_environment\"})",
+          "legendFormat": "{{platform}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Subscribers",
+      "description": "Paid subscribers to the channel, read every five minutes. A failed read keeps the last value. Only platforms that publish a subscriber list have a series (Twitch).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 47,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (platform) (platform_gateway_subscribers{cluster=~\"$cluster\", namespace=~\"$deployment_environment\"})",
+          "legendFormat": "{{platform}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Followers",
+      "description": "Follower count per platform, read every five minutes. A failed read keeps the last value, so a flat line can be a stuck read as well as a quiet day. TikTok's count is up to an hour old while the channel is offline.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 54,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (platform) (platform_gateway_followers{cluster=~\"$cluster\", namespace=~\"$deployment_environment\"})",
+          "legendFormat": "{{platform}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "Broadcast likes",
+      "description": "Like total of the broadcast on air. The series exists only while a platform reports one: it is removed when the channel goes offline, and restarts from the new broadcast's count.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 54,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (platform) (platform_gateway_broadcast_likes{cluster=~\"$cluster\", namespace=~\"$deployment_environment\"})",
+          "legendFormat": "{{platform}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "Broadcast views",
+      "description": "Total views of the broadcast on air (not concurrent viewers). The series exists only while a platform reports one, and restarts with each new broadcast.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "__DS_PROMETHEUS__"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 54,
+        "w": 8,
+        "h": 7
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max by (platform) (platform_gateway_broadcast_views{cluster=~\"$cluster\", namespace=~\"$deployment_environment\"})",
+          "legendFormat": "{{platform}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "stepAfter",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      }
     }
   ]
 }
