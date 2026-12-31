@@ -35,6 +35,7 @@ import cdk8s
 import imports.k8s as k8s
 from constructs import Construct
 
+from adanalife_k8s.console_rbac import console_rbac
 from adanalife_k8s.eso import CLUSTER_STORE, external_secret
 
 SYSTEMS_NS = "arc-systems"
@@ -46,11 +47,6 @@ WORK_ROOT = "/var/mnt/data/arc-work"
 # Comfortably past the 30-minute timeout every fleet workflow sets, so the
 # reaper can never delete a workspace out from under a running job.
 WORK_REAP_AGE_MINUTES = 120
-
-# The consoles that read the runner pools (tripbot-console's runner panel): one
-# console per env, both on this cluster, both watching the same runner scale
-# sets. Namespace == env name, as everywhere else.
-CONSOLE_ENVS = ("prod-1", "stage-1")
 
 # The materialized Secret the gha-runner-scale-set chart authenticates with
 # (githubConfigSecret). Holds the GitHub App triple — keys must be exactly
@@ -256,30 +252,13 @@ class Arc(Construct):
         console can no more self-grant than this one — its AppProject permits
         only its own app and data namespaces, and this one is infra's.
         """
-        name = "tripbot-console-arc"
-        k8s.KubeRole(
+        console_rbac(
             self,
-            "console-role",
-            metadata=k8s.ObjectMeta(name=name, namespace=RUNNERS_NS),
-            rules=[
-                k8s.PolicyRule(
-                    api_groups=["actions.github.com"],
-                    resources=["autoscalingrunnersets", "ephemeralrunners"],
-                    verbs=["get", "list", "watch"],
-                )
-            ],
-        )
-        k8s.KubeRoleBinding(
-            self,
-            "console-rolebinding",
-            metadata=k8s.ObjectMeta(name=name, namespace=RUNNERS_NS),
-            role_ref=k8s.RoleRef(
-                api_group="rbac.authorization.k8s.io", kind="Role", name=name
+            name="tripbot-console-arc",
+            namespace=RUNNERS_NS,
+            rule=k8s.PolicyRule(
+                api_groups=["actions.github.com"],
+                resources=["autoscalingrunnersets", "ephemeralrunners"],
+                verbs=["get", "list", "watch"],
             ),
-            subjects=[
-                k8s.Subject(
-                    kind="ServiceAccount", name="tripbot-console", namespace=env
-                )
-                for env in CONSOLE_ENVS
-            ],
         )

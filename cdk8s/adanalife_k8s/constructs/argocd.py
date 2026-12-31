@@ -46,6 +46,7 @@ import imports.k8s as k8s
 from constructs import Construct
 
 from adanalife_k8s.config import MINIPC_ENVS
+from adanalife_k8s.console_rbac import CONSOLE_ENVS, console_rbac
 from adanalife_k8s.eso import CLUSTER_STORE, ESData, external_secret
 
 REPO_URL = "git@github.com:adanalife/infra.git"
@@ -125,11 +126,10 @@ NOTIFICATIONS_SM_KEY = "/k8s/tripbot/discord-alerts-webhook"
 # design: the console repo owns its own deployment; infra owns everything else.
 CONSOLE_REPO_URL = "git@github.com:adanalife/tripbot-console.git"
 CONSOLE_REPO_SM_KEY = "/k8s/argocd/repo-ssh-key-console"
-# Envs with a console unit. Trunk-based (release-please), so both envs track
-# main; prod stays release-gated by the image pin in versions.yaml (bumped only
-# at release), not by a separate branch — stage floats the :main image, prod
-# deploys the pinned tag.
-CONSOLE_ENVS = ("prod-1", "stage-1")
+# The envs with a console unit are console_rbac.CONSOLE_ENVS. Trunk-based
+# (release-please), so both envs track main; prod stays release-gated by the
+# image pin in versions.yaml (bumped only at release), not by a separate
+# branch — stage floats the :main image, prod deploys the pinned tag.
 # The private video-pipeline repo — another cross-repo source (same split as the
 # console: the repo owns its own cdk8s/dist deploy units). The repo is
 # trunk-based (release-please), so both envs track main: stage carries the
@@ -888,33 +888,17 @@ class ArgoCD(Construct):
         `applications` — the minimum for the console's rollback button and its
         auto-sync-paused indicator. Scoped to applications only (no Argo config,
         no other CRs), one binding covering this Argo instance's console envs."""
-        k8s.KubeRole(
+        console_rbac(
             self,
-            "console-argo-role",
-            metadata=k8s.ObjectMeta(name="tripbot-console-argo", namespace=ARGO_NS),
-            rules=[
-                k8s.PolicyRule(
-                    api_groups=["argoproj.io"],
-                    resources=["applications"],
-                    verbs=["get", "list", "watch", "patch"],
-                )
-            ],
-        )
-        k8s.KubeRoleBinding(
-            self,
-            "console-argo-rolebinding",
-            metadata=k8s.ObjectMeta(name="tripbot-console-argo", namespace=ARGO_NS),
-            role_ref=k8s.RoleRef(
-                api_group="rbac.authorization.k8s.io",
-                kind="Role",
-                name="tripbot-console-argo",
+            id="console-argo",
+            name="tripbot-console-argo",
+            namespace=ARGO_NS,
+            rule=k8s.PolicyRule(
+                api_groups=["argoproj.io"],
+                resources=["applications"],
+                verbs=["get", "list", "watch", "patch"],
             ),
-            subjects=[
-                k8s.Subject(
-                    kind="ServiceAccount", name="tripbot-console", namespace=env
-                )
-                for env in self.console_envs
-            ],
+            envs=self.console_envs,
         )
 
     def _application_set(

@@ -64,6 +64,7 @@ import cdk8s
 import imports.k8s as k8s
 from constructs import Construct
 
+from adanalife_k8s.console_rbac import CONSOLE_ENVS, console_rbac
 from adanalife_k8s.eso import CLUSTER_STORE, ESData, external_secret
 
 BURRITO_API = "config.terraform.padok.cloud/v1alpha1"
@@ -72,10 +73,6 @@ BURRITO_API = "config.terraform.padok.cloud/v1alpha1"
 TENANT_NS = "burrito"
 # The chart's own namespace (controller/server/datastore + the UI Service).
 SYSTEM_NS = "burrito-system"
-# The consoles that read the layers' drift verdict (tripbot-console's terraform
-# panel): one console per env, both on this cluster, both watching the same
-# cluster-wide Burrito. Namespace == env name, as everywhere else.
-CONSOLE_ENVS = ("prod-1", "stage-1")
 # The annotation that asks Burrito's layer controller for a plan now instead of
 # at the next drift check — what its UI's sync button sets.
 SYNC_NOW = "api.terraform.padok.cloud/sync-now"
@@ -503,32 +500,15 @@ class Burrito(Construct):
         _console_argo_rbac), which the console can no more self-grant than this
         one — both namespaces are infra's.
         """
-        name = "tripbot-console-burrito"
-        k8s.KubeRole(
+        console_rbac(
             self,
-            "console-role",
-            metadata=k8s.ObjectMeta(name=name, namespace=TENANT_NS),
-            rules=[
-                k8s.PolicyRule(
-                    api_groups=["config.terraform.padok.cloud"],
-                    resources=["terraformlayers"],
-                    verbs=["get", "list", "watch", "patch"],
-                )
-            ],
-        )
-        k8s.KubeRoleBinding(
-            self,
-            "console-rolebinding",
-            metadata=k8s.ObjectMeta(name=name, namespace=TENANT_NS),
-            role_ref=k8s.RoleRef(
-                api_group="rbac.authorization.k8s.io", kind="Role", name=name
+            name="tripbot-console-burrito",
+            namespace=TENANT_NS,
+            rule=k8s.PolicyRule(
+                api_groups=["config.terraform.padok.cloud"],
+                resources=["terraformlayers"],
+                verbs=["get", "list", "watch", "patch"],
             ),
-            subjects=[
-                k8s.Subject(
-                    kind="ServiceAccount", name="tripbot-console", namespace=env
-                )
-                for env in CONSOLE_ENVS
-            ],
         )
 
     def _console_plan_only(self):
